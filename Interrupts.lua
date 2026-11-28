@@ -34,6 +34,17 @@ local SPELLS={
 }
 I.SPELLS=SPELLS
 local DEFAULT_SAY="{spell} used on {target}"
+-- Which chat the interrupt is said in (1.12.1).
+local SAY_IN={
+    {"group","Group chat","Your group's chat: party, raid or battleground, whichever you are in."},
+    {"party","Party","Party chat only (instance chat in a group finder group). Nothing in a raid without a party."},
+    {"raid","Raid","Raid chat only. Nothing outside a raid."},
+    {"instance","Instance","Instance chat: group finder groups and battlegrounds."},
+    {"say","Say","/say: players near you. The game lets addons do this only inside dungeons, raids and battlegrounds."},
+    {"yell","Yell","/yell: players further away. Only inside dungeons, raids and battlegrounds, like Say."},
+    {"emote","Emote","/emote: shows as \"Krilar Kick used on ...\" to players near you, anywhere."},
+}
+local SAY_IN_NAME={}; for _,c in ipairs(SAY_IN) do SAY_IN_NAME[c[1]]=c[2] end
 local SHARED={["Flame Shock"]="Earth Shock",["Frost Shock"]="Earth Shock"}
 -- The interrupt every member of a class has (talents and pets left out:
 -- a warlock's Spell Lock only with a Felhunter out).
@@ -63,6 +74,16 @@ function I:Settings()
     -- Say in chat when you interrupt (off by default).
     if type(s.say)~="boolean" then s.say=false end
     if s.sayChat~="group" and s.sayChat~="party" and s.sayChat~="raid" and s.sayChat~="say" then s.sayChat="group" end
+    -- When it is said (1.12.1): alone, party, raid, battleground; any mix.
+    -- Older saves only had sayChat (one choice): turned into the same mix.
+    if type(s.sayWhen)~="table" then
+        local c=s.sayChat
+        s.sayWhen={solo=c=="say",party=c=="group" or c=="party",raid=c=="group" or c=="raid",bg=c=="group" or c=="raid"}
+    end
+    for _,k in ipairs({"solo","party","raid","bg"}) do if type(s.sayWhen[k])~="boolean" then s.sayWhen[k]=false end end
+    -- Which chat (1.12.1): your group's chat, or Say (players nearby).
+    if type(s.sayOnlyHit)~="boolean" then s.sayOnlyHit=false end
+    if not SAY_IN_NAME[s.sayIn] then s.sayIn=s.sayChat=="say" and "say" or "group" end
     if type(s.sayText)~="string" or s.sayText:match("^%s*$") then s.sayText=DEFAULT_SAY end
     s.width=math.max(120,math.min(320,tonumber(s.width) or 190))
     s.size=math.max(.7,math.min(1.5,tonumber(s.size) or 1))
@@ -168,33 +189,62 @@ function I:RealCooldown(spell)
     if start<=0 or duration<=1.6 then return end
     return math.floor(duration*10+.5)/10
 end
--- Your interrupt, said in chat (Raid, else Party; or Say in an instance).
+-- Your interrupt, said in chat when you are where you picked (alone, party,
+-- raid, battleground), in that group's chat; alone it is Say.
 -- Not where the game holds back addon chat (some boss fights and keys).
+local WHEN={{"solo","Alone","Say, so players nearby see it. The game lets addons do this only inside dungeons, raids and battlegrounds."},{"party","Party","Party chat (instance chat in a group finder group)."},{"raid","Raid","Raid chat."},{"bg","Battleground","Battleground chat."}}
+function I:Situation()
+    local ok,inside,kind=pcall(IsInInstance)
+    if ok and inside and (kind=="pvp" or kind=="arena") then return "bg" end
+    if IsInRaid and IsInRaid() then return "raid" end
+    if IsInGroup and IsInGroup() then return "party" end
+    return "solo",ok and inside
+end
 function I:SayChannel()
-    local c=self:Settings().sayChat
-    local raid=IsInRaid and IsInRaid()
+    local when=self:Settings().sayWhen
+    local where,inside=self:Situation()
+    if not when[where] then return end
+    local into=self:Settings().sayIn
+    local ok,inInstance=pcall(IsInInstance); inInstance=ok and inInstance
+    -- Say and yell: the game lets addons use them only inside dungeons,
+    -- raids and battlegrounds. Emote works anywhere.
+    if into=="emote" then return "EMOTE" end
+    if into=="say" or into=="yell" then return inInstance and (into=="yell" and "YELL" or "SAY") or nil end
+    -- Alone with "Group chat": Say (inside instances); a group chat alone: nothing.
+    if where=="solo" then return into=="group" and inside and "SAY" or nil end
     local inst=IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
     local home=IsInGroup and (LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_HOME) or (not LE_PARTY_CATEGORY_HOME and IsInGroup()))
-    if c=="say" then
-        -- Say from an addon only works inside instances.
-        local ok,inside=pcall(IsInInstance); if ok and inside then return "SAY" end
-        return
-    end
-    if c=="raid" then return raid and (home and "RAID" or "INSTANCE_CHAT") or nil end
-    if c=="party" then
-        if raid then return end
-        if home then return "PARTY" end
-        if inst then return "INSTANCE_CHAT" end
-        return
-    end
-    if raid then return home and "RAID" or "INSTANCE_CHAT" end
-    if home then return "PARTY" end
-    if inst then return "INSTANCE_CHAT" end
+    if into=="instance" then return inst and "INSTANCE_CHAT" or nil end
+    if into=="raid" then if not (IsInRaid and IsInRaid()) then return nil end; return (inst and not home) and "INSTANCE_CHAT" or "RAID" end
+    if into=="party" then if IsInRaid and IsInRaid() then return nil end; return (inst and not home) and "INSTANCE_CHAT" or "PARTY" end
+    if inst and not home then return "INSTANCE_CHAT" end
+    if where=="bg" then return inst and "INSTANCE_CHAT" or ((IsInRaid and IsInRaid()) and "RAID" or "PARTY") end
+    if where=="raid" then return "RAID" end
+    return "PARTY"
 end
-function I:SayText(spell,target)
+function I:SayWhenText()
+    local s=self:Settings()
+    local when,out=s.sayWhen,{}
+    for _,w in ipairs(WHEN) do if when[w[1]] then out[#out+1]=#out==0 and w[2] or w[2]:lower() end end
+    return (#out>0 and table.concat(out,", ") or "Never")..(s.sayOnlyHit and #out>0 and " · hits only" or "")
+end
+-- The When list: the places, then "only when it stops a cast".
+local WHEN_LIST={}
+for _,w in ipairs(WHEN) do WHEN_LIST[#WHEN_LIST+1]=w end
+WHEN_LIST[#WHEN_LIST+1]={"hit","Only when it stops a cast","Say it only when your interrupt really cut off an enemy's cast, not when it missed or there was nothing to stop."}
+-- Words you can put in the message (shown on the page and in the box).
+I.SAY_WORDS="{spell} your interrupt · {target} who you kicked · {kicked} the spell you stopped"
+function I:SayText(spell,target,kicked)
     local text=self:Settings().sayText
     text=text:gsub("{spell}",function() return spell end):gsub("{target}",function() return target or "target" end)
+    text=text:gsub("{kicked}",function() return kicked or "their cast" end)
     return text
+end
+-- The spell a unit is casting or channeling right now (nil when none or hidden).
+local function castName(unit)
+    for _,fn in ipairs({UnitCastingInfo,UnitChannelInfo}) do
+        if fn then local ok,name=pcall(fn,unit); if ok and safe(name) and type(name)=="string" and name~="" then return name end end
+    end
 end
 function I:SayKick(spell)
     local s=self:Settings()
@@ -208,8 +258,125 @@ function I:SayKick(spell)
         local okE,enemy=pcall(UnitCanAttack,"player","target")
         if okE and safe(enemy) and enemy then target=name end
     end
+    self:WatchCasts()
+    -- What they were casting. By the time your Kick is reported their cast
+    -- is usually cut off already, so: the cut-off the game just reported,
+    -- else the cast still going, else the cast they started a moment ago.
+    local okG,guid=pcall(UnitGUID,"target"); guid=okG and safe(guid) and guid or nil
+    local cut=(guid and self.cutAt[guid]) or self.lastCut
+    if cut and now()-cut.at>.6 then cut=nil end
+    self:KickNote("your "..tostring(spell).." on "..tostring(target or "no enemy target")..(cut and (" · cut off just before"..(cut.mine and " (by you)" or "")) or ""))
+    local kicked=target and ((cut and cut.name) or castName("target") or self:RecentCast(guid))
+    local p={channel=channel,at=now(),spell=spell,target=target,kicked=kicked}
+    -- Already reported cut off by you: it landed.
+    if cut and cut.mine then self:SendSay(self:SayText(spell,target,kicked),channel); return end
+    local wantName=not kicked and target and self:Settings().sayText:find("{kicked}",1,true)
+    if s.sayOnlyHit or wantName then
+        -- Wait a moment for the game to report a cast cut off (hits only:
+        -- say nothing without one; otherwise say it anyway, without the name).
+        self.pendingSay=p
+        C_Timer.After(.6,function()
+            local q=self.pendingSay
+            if q~=p then return end
+            self.pendingSay=nil
+            self:KickNote("no cut-off seen in time: "..(s.sayOnlyHit and "not said" or "said without the spell"))
+            if not s.sayOnlyHit then self:SendSay(self:SayText(q.spell,q.target,q.kicked),q.channel) end
+        end)
+        return
+    end
+    self:SendSay(self:SayText(spell,target,kicked),channel)
+end
+-- Casts of enemies near you, for {kicked}: only while "Say it in chat" is on.
+I.casts={}; I.cutAt={}
+I.castWatch=CreateFrame("Frame")
+function I:WatchCasts()
+    local on=FT.dbReady and self:Settings().say and true or false
+    if on==self.watchingCasts then return end
+    self.watchingCasts=on
+    local f=self.castWatch
+    for _,e in ipairs({"UNIT_SPELLCAST_START","UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_CHANNEL_STOP"}) do
+        if on then pcall(f.RegisterEvent,f,e) else pcall(f.UnregisterEvent,f,e) end
+    end
+    if not on then self.casts={}; self.cutAt={} end
+end
+function I:RecentCast(guid)
+    local c=guid and self.casts[guid]
+    if c and now()-c.at<12 then return c.name end
+end
+local function enemyUnit(u) return u=="target" or u=="focus" or u=="softenemy" or u:match("^nameplate%d") or u:match("^boss%d") end
+local function isMine(by)
+    if not safe(by) or by==nil then return false end
+    local okG,me=pcall(UnitGUID,"player"); local okP,pet=pcall(UnitGUID,"pet")
+    return (okG and safe(me) and me==by) or (okP and safe(pet) and pet~=nil and pet==by) or false
+end
+-- The last few cut-offs and kicks, for /ft kickdebug.
+I.kickLog={}
+function I:KickNote(text)
+    local log=self.kickLog
+    log[#log+1]=string.format("%.2f %s",now(),text)
+    if #log>30 then table.remove(log,1) end
+end
+local function shown(v) if v==nil then return "nil" end if not safe(v) then return "hidden" end return tostring(v) end
+function I:KickDebug()
+    local s=self:Settings()
+    print("Say it in chat: "..tostring(s.say).." · only hits: "..tostring(s.sayOnlyHit).." · chat: "..tostring(s.sayIn).." · message: "..tostring(s.sayText))
+    print("Watching casts: "..tostring(self.watchingCasts))
+    for _,line in ipairs(self.kickLog) do print(line) end
+    if #self.kickLog==0 then print("Nothing yet: kick something, then type /ft kickdebug again.") end
+end
+I.castWatch:SetScript("OnEvent",function(_,event,unit,_,spellID,by)
+    if not FT.dbReady or not safe(unit) or type(unit)~="string" or not enemyUnit(unit) then return end
+    -- An enemy's GUID may be hidden in a fight: then only what doesn't need it.
+    local okG,guid=pcall(UnitGUID,unit); guid=okG and safe(guid) and guid or nil
+    if event=="UNIT_SPELLCAST_START" or event=="UNIT_SPELLCAST_CHANNEL_START" then
+        local name=spellName(spellID) or castName(unit)
+        if name and guid then
+            I.casts[guid]={name=name,at=now()}
+            -- Keep the list small.
+            local n=0; for _ in pairs(I.casts) do n=n+1 end
+            if n>40 then for g,c in pairs(I.casts) do if now()-c.at>12 then I.casts[g]=nil end end end
+        end
+        return
+    end
+    -- Cut off (a channel stop with nobody named just ended).
+    if event=="UNIT_SPELLCAST_CHANNEL_STOP" and by==nil then return end
+    local name=spellName(spellID) or I:RecentCast(guid)
+    -- Nobody named: they stopped it themselves (moved, or it was cancelled).
+    -- Hidden by the game: the timing decides (KickLanded).
+    local mine=isMine(by) or (by~=nil and not safe(by))
+    local cut={name=name,at=now(),mine=mine}
+    if guid then I.cutAt[guid]=cut end
+    I.lastCut=cut
+    I:KickNote(event:gsub("UNIT_SPELLCAST_","").." "..unit.." spell="..shown(name).." by="..(mine and "you" or shown(by)).." waiting="..tostring(I.pendingSay~=nil))
+    if I.pendingSay then I:KickLanded(unit,by,event=="UNIT_SPELLCAST_CHANNEL_STOP",spellID) end
+end)
+function I:SendSay(text,channel)
     local send=(C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if send then pcall(send,self:SayText(spell,target),channel) end
+    if send then pcall(send,text,channel) end
+end
+-- An enemy's cast was cut off right after your interrupt: it landed. The
+-- game says who cut it off (the name the cast bar shows, "Interrupted:
+-- Krilar"): it must be you. A channel that ends without a name ended on its
+-- own. Only when the game keeps the name hidden does the timing decide.
+function I:KickLanded(unit,interruptedBy,channel,spellID)
+    local p=self.pendingSay
+    if not p or now()-p.at>.5 then return end
+    local okE,enemy=pcall(UnitCanAttack,"player",unit)
+    if okE and safe(enemy) and not enemy then return end
+    if interruptedBy==nil then
+        return
+    elseif safe(interruptedBy) then
+        local okG,me=pcall(UnitGUID,"player")
+        local okP,pet=pcall(UnitGUID,"pet")
+        local mine=(okG and safe(me) and me==interruptedBy) or (okP and safe(pet) and pet~=nil and pet==interruptedBy)
+        if not mine then return end
+    end
+    self.pendingSay=nil
+    self:KickNote("said it")
+    -- The game names the spell that was cut off: better than the guess.
+    local okG,guid=pcall(UnitGUID,unit)
+    local stopped=spellName(spellID) or (okG and safe(guid) and self:RecentCast(guid))
+    self:SendSay(self:SayText(p.spell,p.target,stopped or p.kicked),p.channel)
 end
 -- Tell your group which interrupts you know (once in a while, not in fights).
 function I:Announce()
@@ -640,6 +807,7 @@ function I:Apply()
     local s=self:Settings()
     self:SetEvents(s.enabled)
     self:Share()
+    self:WatchCasts()
     if s.enabled then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix and not self.prefixed then self.prefixed=true; pcall(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX) end
         self:Bar(); self:Own(); self:Announce(); self:Guess()
@@ -657,6 +825,7 @@ function I:SetEvents(on)
 end
 -- Settings page (Combat > Interrupt bar) -------------------------------------------
 function I:Refresh()
+    self:WatchCasts()
     if not self.frame then return end
     local s=self:Settings()
     self.toggle.label:SetText("Interrupt bar: "..(s.enabled and "On" or "Off")); FT:SetSelected(self.toggle,s.enabled)
@@ -664,10 +833,11 @@ function I:Refresh()
     self.grow.label:SetText("Grow: "..(s.grow=="up" and "Up" or "Down"))
     self.selfRow.label:SetText("Your own row: "..(s.self and "On" or "Off")); FT:SetSelected(self.selfRow,s.self)
     self.solo.label:SetText("Also when alone: "..(s.solo and "On" or "Off")); FT:SetSelected(self.solo,s.solo)
-    self.sayChat.label:SetText("Chat: "..({group="Raid, else party",raid="Raid only",party="Party only",say="Say"})[s.sayChat])
+    self.sayChat.label:SetText("When: "..self:SayWhenText())
+    self.sayIn.label:SetText("Chat: "..(SAY_IN_NAME[s.sayIn] or "Group chat"))
     self.say.label:SetText("Say it in chat: "..(s.say and "On" or "Off")); FT:SetSelected(self.say,s.say)
-    local preview=self:SayText("Kick","Defias Pillager")
-    if #preview>48 then preview=preview:sub(1,46).."..." end
+    local preview=self:SayText("Kick","Defias Pillager","Frostbolt")
+    if #preview>18 then preview=preview:sub(1,16).."..." end
     self.sayText.label:SetText("Message: "..preview)
     self.sizeLabel:SetText(string.format("Size: %d%%",math.floor(s.size*100+.5)))
     self.widthLabel:SetText(string.format("Width: %d",s.width))
@@ -720,15 +890,26 @@ function I:Open()
         self.say:SetScript("OnClick",function() local s=self:Settings(); s.say=not s.say; self:Refresh() end)
         FT:Tooltip(self.say,"Say it in chat","When you use your interrupt, say so in the chat you pick. Works with or without the bar, and without other ForeverTools users.\n\nThe game holds back addon chat in some boss fights; then nothing is said.")
         self.sayChat=FT:QuietButton(frame,"",240,32,"INV_Letter_15"); self.sayChat:SetPoint("TOPLEFT",276,-416)
-        FT:MakeChoice(self.sayChat,{{"group","Raid, else party","Raid chat in a raid, party chat in a group (instance chat in a group finder group)."},{"raid","Raid only","Only in a raid."},{"party","Party only","Only in a party, not in a raid."},{"say","Say","Say, nearby players. The game lets addons do this only inside instances."}},function() return self:Settings().sayChat end,function(v) self:Settings().sayChat=v; self:Refresh() end)
-        FT:Tooltip(self.sayChat,"Chat","Where it is said.")
-        self.sayText=FT:QuietButton(frame,"",492,32,"INV_Misc_Note_01"); self.sayText:SetPoint("TOPLEFT",24,-456)
+        FT:MakeMultiChoice(self.sayChat,WHEN_LIST,function(v) if v=="hit" then return self:Settings().sayOnlyHit end return self:Settings().sayWhen[v] end,function(v)
+            local s=self:Settings()
+            if v=="hit" then s.sayOnlyHit=not s.sayOnlyHit; if s.sayOnlyHit then s.say=true end; self:Refresh(); return end
+            s.sayWhen[v]=not s.sayWhen[v]
+            -- Picking a place to say it also turns saying it on.
+            if s.sayWhen[v] then s.say=true end
+            self:Refresh()
+        end)
+        FT:Tooltip(self.sayChat,"When","Pick when it is said: alone, in a party, in a raid, in a battleground. Any mix. Last in the list: only when it really stops a cast.")
+        self.sayIn=FT:QuietButton(frame,"",240,32,"Spell_Holy_Silence"); self.sayIn:SetPoint("TOPLEFT",24,-456)
+        FT:MakeChoice(self.sayIn,SAY_IN,
+            function() return self:Settings().sayIn end,function(v) local s=self:Settings(); s.sayIn=v; s.say=true; self:Refresh() end)
+        FT:Tooltip(self.sayIn,"Chat","Where it is said: your group's chat, party, raid, instance, say, yell or emote.")
+        self.sayText=FT:QuietButton(frame,"",240,32,"INV_Misc_Note_01"); self.sayText:SetPoint("TOPLEFT",276,-456)
         self.sayText:SetScript("OnClick",function()
-            FT:AskText("Message when you interrupt. {spell} is your interrupt, {target} your target:",self:Settings().sayText,function(text)
+            FT:AskText("Message when you interrupt. You can use:\n"..I.SAY_WORDS:gsub(" · ","\n"),self:Settings().sayText,function(text)
                 self:Settings().sayText=text~="" and text or DEFAULT_SAY; self:Refresh()
             end,120)
         end)
-        FT:Tooltip(self.sayText,"Message","Click to write your own. {spell} becomes your interrupt, {target} your target's name. Empty brings back the default.")
+        FT:Tooltip(self.sayText,"Message","Click to write your own. You can use:\n{spell} your interrupt (Kick)\n{target} who you kicked\n{kicked} the spell you stopped (Fireball)\n\nExample: {spell} on {target}: {kicked} stopped!\nEmpty brings back the default.")
         local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-526)
         reset:SetScript("OnClick",function() self:ResetPosition() end)
         FT:Tooltip(reset,"Reset position","Put the bar back in its starting place.")
@@ -746,8 +927,9 @@ I.events:SetScript("OnEvent",function(_,event,a,b,c,d)
     if event=="UNIT_SPELLCAST_SUCCEEDED" then
         if not safe(a) or type(a)~="string" then return end
         if a=="player" or a=="pet" or a:match("^party%d") or a:match("^raid%d") or a:match("^partypet%d") or a:match("^raidpet%d") then I:Cast(a,c) end
-    elseif event=="UNIT_SPELLCAST_INTERRUPTED" then
-        if not safe(a) or type(a)~="string" or not I:InGroup() then return end
+    elseif event=="UNIT_SPELLCAST_INTERRUPTED" or event=="UNIT_SPELLCAST_CHANNEL_STOP" then
+        if not safe(a) or type(a)~="string" then return end
+        if event~="UNIT_SPELLCAST_INTERRUPTED" or not I:InGroup() then return end
         if a:match("^nameplate%d") or a=="target" or a=="focus" or a:match("^boss%d") or a=="softenemy" then I:CutOff(a,b,d) end
     elseif event=="CHAT_MSG_ADDON" then
         if safe(a) and a==PREFIX then I:Message(b,d) end

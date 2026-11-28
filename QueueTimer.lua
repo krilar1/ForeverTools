@@ -6,9 +6,11 @@ local _,FT=...
 --   * The time comes from the game itself (GetBattlefieldPortExpiration), so
 --     it is exact, also when the pop-up was open before you looked.
 --   * With several invitations waiting, the one that runs out first is shown.
---   * It starts in the middle of the screen and moves below the game's own
---     "enter battle" window if the two would overlap. Once you have dragged
---     it somewhere, it stays there.
+--   * Two looks (1.12.1): the bar, or big text like the game's own
+--     countdowns ("Queue expires in", the seconds, the battleground).
+--   * It sits right below the game's own "enter battle" window (measured,
+--     never anchored to it); without that window, in the middle of the
+--     screen. Once you have dragged it somewhere, it stays there.
 --   * It never takes mouse clicks while you play: only while you move it.
 local Timer={total={}}
 local WIDTH,HEIGHT=280,30
@@ -20,6 +22,8 @@ function Timer:Settings()
     if type(s.enabled)~="boolean" then s.enabled=false end
     s.size=math.max(.7,math.min(1.5,tonumber(s.size) or 1))
     if type(s.x)~="number" or type(s.y)~="number" then s.x,s.y=nil,nil end
+    -- Look (1.12.1): the bar, or big text like the game's own countdowns.
+    if s.style~="bar" and s.style~="text" then s.style="bar" end
     return s
 end
 -- The invitation that runs out first: name and seconds left. nil when no
@@ -81,6 +85,11 @@ function Timer:Bar()
     f.name:SetTextColor(1,1,1); f.name:SetShadowColor(0,0,0,1); f.name:SetShadowOffset(1,-1)
     f.time=FT:Label(f,"",15,true); f.time:SetPoint("RIGHT",-10,0); f.time:SetJustifyH("RIGHT")
     f.time:SetTextColor(1,1,1); f.time:SetShadowColor(0,0,0,1); f.time:SetShadowOffset(1,-1)
+    -- Text look: "Queue expires in", the seconds, the battleground.
+    f.txtTop=FT:Label(f,"Queue expires in",13,true); f.txtTop:SetPoint("TOP",0,-2); f.txtTop:SetTextColor(1,.82,0)
+    f.txtBig=FT:Label(f,"",26,true); f.txtBig:SetPoint("TOP",f.txtTop,"BOTTOM",0,-2)
+    f.txtName=FT:Label(f,"",13,true); f.txtName:SetPoint("TOP",f.txtBig,"BOTTOM",0,-2); f.txtName:SetTextColor(1,1,1)
+    for _,t in ipairs({f.txtTop,f.txtBig,f.txtName}) do t:SetShadowColor(0,0,0,1); t:SetShadowOffset(1,-1); t:SetJustifyH("CENTER") end
     f:SetMovable(true); f:RegisterForDrag("LeftButton"); FT:LockedMouse(f,true,"QueueTimer")
     f:SetScript("OnDragStart",function() if self.moving then f:StartMoving() end end)
     f:SetScript("OnDragStop",function()
@@ -108,6 +117,16 @@ function Timer:Position()
     local f=self:Bar(); local s=self:Settings()
     f:SetScale(s.size); f:ClearAllPoints()
     if s.x and s.y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",s.x/s.size,s.y/s.size); return end
+    -- The game's "enter battle" window is open: right below it (1.12.1).
+    local dialog=_G.PVPReadyDialog
+    if dialog and dialog.IsShown and dialog:IsShown() then
+        local bottom=dialog:GetBottom(); local cx=dialog:GetCenter()
+        if plain(bottom) and plain(cx) and type(bottom)=="number" and type(cx)=="number" then
+            local ds,scale=dialog:GetEffectiveScale(),f:GetEffectiveScale()
+            f:SetPoint("TOP",UIParent,"BOTTOMLEFT",cx*ds/scale,(bottom*ds-6*scale)/scale)
+            return
+        end
+    end
     -- The middle of the screen, unless one of the game's windows is there:
     -- then just below the lowest of them.
     f:SetPoint("CENTER",UIParent,"CENTER",0,0)
@@ -153,8 +172,29 @@ function Timer:Icon(name)
     end
     return "Interface\\Icons\\"..icon
 end
+function Timer:Look(text)
+    local f=self:Bar()
+    if f.ftLook==text then return end
+    f.ftLook=text
+    for _,t in ipairs(f.borderTextures or {}) do t:SetAlpha(text and 0 or 1) end
+    for _,t in ipairs(f.fillTextures or {}) do t:SetAlpha(text and 0 or 1) end
+    for _,part in ipairs({f.fill,f.icon,f.name,f.time}) do part:SetShown(not text) end
+    for _,part in ipairs({f.txtTop,f.txtBig,f.txtName}) do part:SetShown(text) end
+    f:SetSize(WIDTH,text and 68 or HEIGHT)
+end
 function Timer:Paint(name,left,total)
     local f=self:Bar()
+    local text=self:Settings().style=="text"
+    self:Look(text)
+    if text then
+        local share=math.max(0,math.min(1,(total and total>0) and left/total or 1))
+        local r,g,b=barColor(share)
+        local secs=math.max(0,math.ceil(left))
+        f.txtBig:SetText(secs>=60 and timeText(secs) or (secs.." Sec")); f.txtBig:SetTextColor(r,g,b)
+        f.txtName:SetText(name)
+        f:SetAlpha((left<=10 and not self.moving) and (.55+.45*math.abs(math.sin((GetTime and GetTime() or 0)*4))) or 1)
+        return
+    end
     local h=f:GetHeight() or 30; local side=math.max(12,(type(h)=="number" and h or 30)-10)
     f.icon:SetSize(side,side); f.icon:SetTexture(self:Icon(self.moving and "Warsong Gulch" or name))
     local share=math.max(0,math.min(1,(total and total>0) and left/total or 1))
@@ -259,7 +299,8 @@ function Timer:Refresh()
     self.sizeLabel:SetText(string.format("Size: %d%%",math.floor(s.size*100+.5)))
     self.settingSize=true; self.sizeSlider:SetValue(s.size); self.settingSize=false
     FT:RefreshPreview(self.frame)
-    self.place:SetText(s.x and "You placed the timer yourself." or "Middle of the screen, below the game's enter window.")
+    self.place:SetText(s.x and "You placed the timer yourself." or "Right below the game's enter window.")
+    self.styleButton.label:SetText("Look: "..(s.style=="text" and "Text" or "Bar"))
 end
 function Timer:Open()
     if not self.frame then
@@ -271,17 +312,21 @@ function Timer:Open()
         FT:Tooltip(self.toggle,"Battleground timer","Count down the time to enter when a battleground queue pops.")
         self.previewButton=FT:TopPreview(frame,self.toggle,{get=function() return self.previewOn or self.moving end,
             set=function(on) self:SetPreview(on); self:SetMoving(on) end})
-        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-142)
-        self.sizeSlider=CreateFrame("Slider",nil,frame,"OptionsSliderTemplate"); self.sizeSlider:SetSize(320,18); self.sizeSlider:SetPoint("TOPLEFT",196,-140)
+        self.styleButton=FT:QuietButton(frame,"",240,32,"INV_Misc_Note_02"); self.styleButton:SetPoint("TOPLEFT",24,-140)
+        FT:MakeChoice(self.styleButton,{{"bar","Bar","A bar with the battleground's name and the time left, green to red."},{"text","Text","Big text like the game's own countdown: \"Queue expires in\", the seconds and the battleground."}},
+            function() return self:Settings().style end,function(v) local s=self:Settings(); s.style=v; if not s.enabled then s.enabled=true end; self:Apply(); self:Peek() end)
+        FT:Tooltip(self.styleButton,"Look","Bar or text.")
+        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-186)
+        self.sizeSlider=CreateFrame("Slider",nil,frame,"OptionsSliderTemplate"); self.sizeSlider:SetSize(320,18); self.sizeSlider:SetPoint("TOPLEFT",196,-184)
         self.sizeSlider:SetMinMaxValues(.7,1.5); self.sizeSlider:SetValueStep(.05); self.sizeSlider:SetObeyStepOnDrag(true)
         self.sizeSlider:SetScript("OnValueChanged",function(_,v) if self.settingSize then return end self:Settings().size=math.floor(v*20+.5)/20; self:Position(); self:Refresh() end)
         FT:Tooltip(self.sizeSlider,"Size","Timer size (70% to 150%).")
-        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-180)
+        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-224)
         reset:SetScript("OnClick",function() self:ResetPosition(); self:Refresh() end)
-        FT:Tooltip(reset,"Reset position","Put the timer back in the middle of the screen.")
-        self.place=FT:Label(frame,"",12); self.place:SetPoint("TOPLEFT",24,-222); self.place:SetWidth(492); self.place:SetTextColor(.66,.59,.48)
+        FT:Tooltip(reset,"Reset position","Put the timer back right below the game's enter window.")
+        self.place=FT:Label(frame,"",12); self.place:SetPoint("TOPLEFT",24,-266); self.place:SetWidth(492); self.place:SetTextColor(.66,.59,.48)
         if self.place.SetWordWrap then self.place:SetWordWrap(true) end
-        FT:Sections(frame,{{"Look",self.sizeLabel},{"Position",reset}})
+        FT:Sections(frame,{{"Look",self.styleButton},{"Position",reset}})
         -- Auto release lives on this page too (1.9.0), under its own header.
         local A=FT.modules.AutoRelease
         local last=FT:ContentHeight(frame)

@@ -1090,7 +1090,8 @@ do
   local forever = {
     ["Horde"] = {
       [22] = { [80] = 217 },
-      [3203] = { ["name"] = "Rog'mar", [11] = 582, [13] = 444, [17] = 329 },
+      -- (2026-11-28) Rog'mar to Kargath: 121, recorded by the author.
+      [3203] = { ["name"] = "Rog'mar", [11] = 582, [13] = 444, [17] = 329, [21] = 121 },
       -- Recorded in game by the author (2026-11-17): Tarren Mill now flies
       -- straight to The Sepulcher.
       [13] = { [10] = 75 },

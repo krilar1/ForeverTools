@@ -1,3 +1,35 @@
+# ForeverTools 1.13.0 (2026-11-29)
+
+## New
+- **Alert stack** (On-screen info → Alert stack): the Targeted alert, Sap tracker and marked group player warnings gather in one group that grows up or down, with one place, size and look. Each one can keep its own place instead. Preview a card from its own page and the whole stack shows and moves.
+- **Sap tracker** (PvP → Sap tracker, rogues, off at first): who you sapped and for how long, two at once with Quick Getaway, "Broke!" when it breaks and "Gone" when they leave. Can put a target marker on whom you Sap (Moon and Star at first, pick your own), shown in front of the name.
+- **Marked group players** (PvP → Marked group players): right-click a party or raid member, portrait or chat name to mark them, with a reason. A warning card when a marked player joins your group, invites you or trades with you. Marks are shared with ForeverTools users in your group and guild, and you're reminded that notes are shared.
+- **Share enemy marks** (PvP → Marked players, off at first): the enemy players you mark, with your reason and name, go to ForeverTools users in your guild and on your friends list. They get a purple alert with who marked them and why. Their marks come to you in their own "Shared with you" list. Kept 30 days.
+- **PvP stats** (PvP → PvP stats): kills and deaths against every enemy player, totals and per class. Also in the Nearby enemies tooltip ("Kills and deaths" on its page).
+- **Interrupt message:** choose when (alone, party, raid, battleground), which chat (group, party, raid, instance, say, yell, emote), only when your interrupt stops a cast, and `{kicked}` for the spell you stopped.
+- **Elemental Attractor reminder** (Buff reminders → Your buffs, on): in a dungeon, "Use Elemental Attractor" while it's in your bags and its buff is missing.
+- **Low amounts:** turn the reminder on or off for each reagent and poison.
+- **`/ft keydebug`** and **`/ft kickdebug`** for bug reports.
+
+## Changes
+- **Stealth alerts** only for rogues and druids (Stealth, Vanish, Prowl) and Shadowmeld, with the spell and its icon as the title. Left-click targets them (not in a fight), right-click closes.
+- **Alerts fade out** (enemy alert, Targeted alert, Sap tracker).
+- **Battleground timer:** a text look like the game's own, placed right below the enter window.
+- **Mailbox:** the To: name is selected when you open Send Mail and after sending, so the first letter of an alt replaces it.
+- **LayerSwap hosting** is kept off (it now turns itself on after every swap too): "Keep LayerSwap hosting off" in System.
+- **Flight timer:** more flight times added.
+
+## Fixes
+- Player tooltips lost their level after the game refreshed them.
+- Nearby enemies: the tooltip shows the full name; a scrolled Seen before list no longer shifts.
+- Smart interact key used Interact instead of RestedXP's quest item.
+- Stealth alerts went off for guildies and other players of your own faction.
+- Deadly Poison (and other poisons you had none of) showed the wrong icon in Low amounts.
+- The combined cure macro used a poultice when you only had a poison.
+- RXPGuides' vendor map pins could get stuck in the middle of the screen.
+- Hidden quest objectives showed after a reload in a fight.
+- Sap timer when the game hides how long Sap lasts.
+
 # ForeverTools 1.12.0 (2026-11-25)
 
 ## Fixes

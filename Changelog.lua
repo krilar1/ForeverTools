@@ -6,6 +6,16 @@ FT.changelog={
     -- Each note: an icon (Interface\\Icons name), a short title and one short line.
     -- try={get,set}: a "Try it" button that switches the new setting on and off
     -- again; open="Module": a "Show me" button. classes: only those classes see it.
+    {version="1.13.0",notes={
+        {icon="Spell_ChargePositive",title="Alert stack",text="Alerts gather in one tidy group you can move.",open="AlertStack"},
+        {icon="Ability_Sap",title="Sap tracker",text="Who you sapped and for how long. Can mark them too.",classes={ROGUE=true},open="SapTracker"},
+        {icon="INV_Misc_Note_06",title="Marked group players",text="A warning when a marked player joins, invites or trades. Shared between ForeverTools users.",open="FriendMarks"},
+        {icon="INV_Letter_15",title="Share enemy marks",text="Guildies and friends who use ForeverTools see who you marked, and why.",open="EnemyMarks"},
+        {icon="INV_Sword_27",title="PvP stats",text="Your kills and deaths against every enemy player.",open="EnemyStats"},
+        {icon="Ability_Kick",title="Interrupt message",text="Pick when and where. Only when it stops a cast.",open="Interrupts"},
+        {icon="INV_Misc_Wrench_02",title="Adjustments",text="Elemental Attractor reminder, battleground timer text, clickable stealth alerts, alerts fade out."},
+        {icon="Trade_BlackSmithing",title="Fixes",text="Tooltip levels, stealth alerts, cure macro, stuck map icons, LayerSwap hosting."},
+    }},
     {version="1.12.0",notes={
         {icon="INV_Misc_Spyglass_03",title="Search fixed",text="Clicking a search result no longer closes the window."},
         {icon="INV_Misc_Key_10",title="Smart interact key",text="Uses RestedXP's quest item as soon as it shows up.",open="SmartKey"},

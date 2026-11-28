@@ -22,7 +22,11 @@ function Tracker:Apply()
     local mode=self:Mode()
     local tracker=ObjectiveTrackerFrame
     if not tracker then return end
-    if InCombatLockdown() then self.pending=true; return end
+    if InCombatLockdown() then
+        -- Reloaded in a fight: invisible now, hidden for real after it.
+        if mode=="hidden" then self:Hook(tracker); self.wasHidden=true; tracker:SetAlpha(0) end
+        self.pending=true; return
+    end
     self.pending=nil
     if mode=="hidden" then self:Hook(tracker); self.wasHidden=true; tracker:Hide(); tracker:SetAlpha(1); return end
     if self.wasHidden then self.wasHidden=nil; tracker:SetAlpha(1); tracker:Show() end

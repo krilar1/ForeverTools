@@ -2,9 +2,9 @@ local _,FT=...
 -- Smart interact key (off by default): one key that does the right thing.
 --   * A dialog is open (quest, gossip, merchant…): Interact with target, so
 --     nothing gets closed.
+--   * RestedXP shows a quest item button: use the item.
 --   * Your target is friendly or dead, or the game's interact key has
 --     something in reach: Interact with target (talk, loot).
---   * RestedXP shows a quest item button: use the item.
 --   * RestedXP shows a target button and you have no target: target it.
 --   * Otherwise: Interact with target.
 -- When the key you chose is already your own Interact with target key, that
@@ -64,17 +64,20 @@ function Key:Header()
         -- Your own Interact key already interacts: nothing to put on it.
         if self:GetAttribute("native")~=1 then self:SetBinding(false,key,"INTERACTTARGET") end
         if self:GetAttribute("dialog")==1 then return end
-        local state=self:GetAttribute("state-target")
-        if state=="interact" then return end
+        -- RestedXP's quest item wins over your target and anything in reach:
+        -- the item is shown because the guide step needs it now. Only an open
+        -- dialog keeps the key on interact (1.12.1).
         local item=self:GetAttribute("item")
         if item then self:SetBindingClick(true,key,item,"LeftButton") return end
+        local state=self:GetAttribute("state-target")
+        if state=="interact" then return end
         local target=self:GetAttribute("targetbutton")
         if target and state=="none" then self:SetBindingClick(true,key,target,"LeftButton") end
     ]])
-    -- interact: someone to talk to or loot (a friendly or dead target, or
-    -- something in reach of the game's own interact key). enemy: a living
-    -- enemy target. none: no target.
-    RegisterStateDriver(h,"target","[@target,help,nodead][@target,dead][@softinteract,exists] interact; [@target,exists] enemy; none")
+    -- interact: someone to talk to or loot (a friendly or dead target).
+    -- reach: something in reach of the game's own interact key. enemy: a
+    -- living enemy target. none: no target.
+    RegisterStateDriver(h,"target","[@target,help,nodead][@target,dead] interact; [@softinteract,exists] reach; [@target,exists] enemy; none")
     self.header=h
     return h
 end
@@ -130,6 +133,9 @@ function Key:WatchButtons()
     -- watching only the buttons missed it until something else (a dialog,
     -- a key change) made the key look again (1.12.0).
     watch(_G.RXPItemFrame); watch(_G.RXPTargetFrame)
+    -- Dialog windows too: a window that closed after its event was missed
+    -- and the key kept interacting until something else changed (1.12.0).
+    for _,name in ipairs(DIALOGS) do watch(_G[name]) end
     for _,list in ipairs({ITEMS,TARGETS}) do
         for _,name in ipairs(list) do
             local f=_G[name]; watch(f)
@@ -191,6 +197,7 @@ function Key:Doing(key)
     end
     return "|cffff9e59Something else has the key: "..((GetBindingName and GetBindingName(action)) or action)..".|r"
 end
+function Key:TargetState() return self.header and self.header:GetAttribute("state-target") or nil end
 -- One line for the bug report.
 function Key:Report()
     local s=self:Settings(); if not s.key then return nil end
@@ -198,7 +205,37 @@ function Key:Report()
     local action=GetBindingAction and GetBindingAction(s.key,true)
     local base=GetBindingAction and GetBindingAction(s.key)
     return "Smart key: "..tostring(s.key).." ("..(s.enabled and "on" or "off")..") · set to "..tostring(action).." · game binding "..tostring(base)
-        .." · own interact key "..tostring(st.native==true).." · item "..tostring(st.item).." · target button "..tostring(st.target).." · dialog "..tostring(st.dialog==true)
+        .." · own interact key "..tostring(st.native==true).." · item "..tostring(st.item).." · target button "..tostring(st.target).." · dialog "..tostring(st.dialog==true).." · target "..tostring(self:TargetState())
+end
+-- /ft keydebug: everything the key decides from, before and after a fresh
+-- look, ready to copy.
+function Key:Debug()
+    local s=self:Settings()
+    print("ForeverTools smart key ("..tostring(FT.version)..") in fight: "..tostring(InCombatLockdown()))
+    print("Setting: on "..tostring(s.enabled).." · key "..tostring(s.key).." · confirmed "..tostring(s.confirmed))
+    local function show()
+        local h=self.header
+        if not h then print("No key handler yet."); return end
+        local a={}
+        for _,k in ipairs({"on","smartkey","native","item","targetbutton","dialog","state-target","refresh"}) do a[#a+1]=k.."="..tostring(h:GetAttribute(k)) end
+        print("Handler: "..table.concat(a," · "))
+        if s.key then print("Key does: "..tostring(GetBindingAction(s.key,true)).." · game binding: "..tostring(GetBindingAction(s.key))) end
+    end
+    show()
+    local function frameLine(name)
+        local f=_G[name]; if not f then return name..": none" end
+        local t=f.GetAttribute and (tostring(f:GetAttribute("type1") or f:GetAttribute("type")).." "..tostring(f:GetAttribute("item") or f:GetAttribute("spell") or f:GetAttribute("macrotext"))) or ""
+        return ("%s: shown %s visible %s alpha %.2f %s"):format(name,tostring(f:IsShown()),tostring(f:IsVisible()),f:GetEffectiveAlpha() or 0,t)
+    end
+    print(frameLine("RXPItemFrame"))
+    for _,name in ipairs(ITEMS) do if _G[name] then print(frameLine(name)) end end
+    print(frameLine("RXPTargetFrame"))
+    local open={}
+    for _,name in ipairs(DIALOGS) do local f=_G[name]; if f and f:IsShown() then open[#open+1]=name end end
+    print("Dialogs open: "..(#open>0 and table.concat(open,", ") or "none"))
+    print("Watched frames: "..(function() local n=0; for _ in pairs(self.watched or {}) do n=n+1 end; return n end)())
+    print("Key down setting: "..tostring(GetCVar and GetCVar("ActionButtonUseKeyDown")).." · soft interact: "..tostring(GetCVar and GetCVar("SoftTargetInteract")))
+    if not InCombatLockdown() then self.signature=nil; self:Update(); print("-- after a fresh look:"); show() end
 end
 function Key:Capture(on)
     self.capturing=on
@@ -213,7 +250,7 @@ function Key:Open()
     if not self.frame then
         local frame=FT:Window("ForeverToolsSmartKey","Smart interact key",520,262); self.frame=frame
         FT:BackTo(frame,"SystemKeybinds")
-        FT:PageInfo(frame,"Smart interact key","One key for questing. In order:\n1. Dialog open, or friendly or dead target: interact.\n2. RestedXP quest item: use it.\n3. RestedXP target and none of yours: target it.\n4. Otherwise: interact.\n\nWorks in combat.")
+        FT:PageInfo(frame,"Smart interact key","One key for questing. In order:\n1. Dialog open: interact.\n2. RestedXP quest item: use it.\n3. Friendly or dead target: interact.\n4. RestedXP target and none of yours: target it.\n5. Otherwise: interact.\n\nWorks in combat.")
         self.toggle=FT:AccentButton(frame,"",472,34,"INV_Misc_Key_10"); self.toggle:SetPoint("TOPLEFT",24,-62)
         self.toggle:SetScript("OnClick",function()
             if InCombatLockdown() then FT:Toast("Leave combat to change this."); return end

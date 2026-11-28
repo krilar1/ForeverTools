@@ -91,6 +91,9 @@ function Reminder:Settings()
     if type(s.camp)~="boolean" then s.camp=false end
     -- Unspent talent points: off by default.
     if type(s.talents)~="boolean" then s.talents=false end
+    -- Elemental Attractor (1.13.0): in a dungeon, carrying it, without its
+    -- Magical Awareness buff. On by default (it needs the item anyway).
+    if type(s.attractor)~="boolean" then s.attractor=true end
     -- Minutes before Well-Rested runs out to remind about the sleeping bag (0 = only when gone).
     if s.campRefresh~=0 and s.campRefresh~=10 then s.campRefresh=5 end
     -- Reagents (Reagents.lua): off by default; low amounts per reagent.
@@ -272,6 +275,7 @@ function Reminder:ItemWait(item)
     return math.max(0,start+duration-GetTime())
 end
 -- An aura on you by spell id: true/false and seconds left (nil if hidden).
+local ATTRACTOR_ITEM,ATTRACTOR_BUFF=281371,1297774
 local function myAura(id)
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
     local ok,aura=pcall(C_UnitAuras.GetPlayerAuraBySpellID,id)
@@ -1030,7 +1034,7 @@ end
 -- Does this buff (or "weapon:main"/"weapon:off") also remind in a fight?
 -- You can't eat in a fight, so food never does.
 function Reminder:CombatFor(key)
-    if key=="food" or key=="camp" or key=="reagents" or key=="talents" then return false end
+    if key=="food" or key=="camp" or key=="reagents" or key=="talents" or key=="attractor" then return false end
     local s=self:Settings()
     return s.combatAll==true or s.combat[key]==true
 end
@@ -1358,6 +1362,18 @@ function Reminder:Refresh(cachedSpells)
                 self.missing[#self.missing+1]=talent; styleKeys[talent]="talents"
             end
         end
+        -- Elemental Attractor: in a dungeon, in your bags, its buff missing.
+        if selfHere and not fighting and s.attractor then
+            local inside,kind=IsInInstance()
+            if inside and kind=="party" then
+                local count=(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(ATTRACTOR_ITEM)) or (GetItemCount and GetItemCount(ATTRACTOR_ITEM)) or 0
+                if safe(count) and count>0 and myAuraByName(ATTRACTOR_BUFF,"Magical Awareness")==false then
+                    local icon=(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ATTRACTOR_ITEM)) or "Interface\\Icons\\INV_Misc_Gem_Variety_02"
+                    local n={name="Elemental Attractor",message="Use Elemental Attractor",spell={icon=icon}}
+                    self.missing[#self.missing+1]=n; styleKeys[n]="attractor"
+                end
+            end
+        end
         if (selfHere or self.previewSelf) and not fighting and s.camp then
             local camp,later
             if selfHere then camp,later=self:CampNotices() else camp={} end
@@ -1628,6 +1644,7 @@ function Reminder:StyleInfo(key)
     if key=="camp" then return "Camp items","Interface\\Icons\\INV_Misc_Bag_08" end
     if key=="reagents" then return "Reagents","Interface\\Icons\\INV_Misc_Candle_01" end
     if key=="talents" then return "Talent points","Interface\\Icons\\INV_Misc_Book_09" end
+    if key=="attractor" then return "Elemental Attractor",(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ATTRACTOR_ITEM)) or "Interface\\Icons\\INV_Misc_Gem_Variety_02" end
     if learned[key] then return key,learned[key].icon end
 end
 function Reminder:StyleChanged()
@@ -2144,6 +2161,8 @@ function Reminder:RefreshMenu(learned)
     self.campRefresh:SetAlpha(s.camp and 1 or .5)
     self.talentToggle.label:SetText("Talent points: "..(s.talents and "On" or "Off")); FT:SetSelected(self.talentToggle,s.talents)
     FT:SetSelected(self.talentToggle.gear,self:Style("talents")~=nil)
+    self.attractorToggle.label:SetText("Elemental Attractor: "..(s.attractor and "On" or "Off")); FT:SetSelected(self.attractorToggle,s.attractor)
+    self.attractorToggle.icon:SetTexture((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ATTRACTOR_ITEM)) or "Interface\\Icons\\INV_Misc_Gem_Variety_02")
     self.reagentToggle.label:SetText("Reagents: "..(s.reagents and "On" or "Off")); FT:SetSelected(self.reagentToggle,s.reagents)
     FT:SetSelected(self.reagentToggle.gear,self:Style("reagents")~=nil)
     self.reagentAmounts:SetAlpha(s.reagents and 1 or .5)
@@ -2224,7 +2243,7 @@ function Reminder:RefreshMenu(learned)
         headUsed=headUsed+1
         local ch=self.kindHeads[headUsed]; ch.ftHeading.icon="INV_Misc_Bag_08"; ch:SetText("Leveling"); place(ch,X,y); y=y+HEAD
         place(self.campToggle,X,y); place(self.campRefresh,X+COL,y); y=y+ROW
-        place(self.talentToggle,X,y); y=y+ROW+GAP
+        place(self.talentToggle,X,y); place(self.attractorToggle,X+COL,y); y=y+ROW+GAP
         headUsed=headUsed+1
         local rh=self.kindHeads[headUsed]; rh.ftHeading.icon="INV_Misc_Candle_01"; rh:SetText("Reagents"); place(rh,X,y); y=y+HEAD
         place(self.reagentToggle,X,y); place(self.reagentAmounts,X+COL,y); y=y+ROW+GAP
@@ -2398,6 +2417,10 @@ function Reminder:Build()
         talent.gear=FT:QuietButton(talent,"",24,24); talent.gear:SetPoint("RIGHT",-4,0); FT:GearIcon(talent.gear)
         talent.gear:SetScript("OnClick",function() self:OpenStyle("talents","Talent points") end)
         FT:Tooltip(talent.gear,"Notice look","Its own look. Lit when set.")
+        -- Elemental Attractor: in dungeons.
+        local attractor=pane(FT:QuietButton(detail,"",232,32,"welcome")); self.attractorToggle=attractor
+        attractor:SetScript("OnClick",function() local s=self:Settings(); s.attractor=not s.attractor; if s.attractor then s.enabled=true end; self:Apply() end)
+        FT:Tooltip(attractor,"Elemental Attractor","In a dungeon: \"Use Elemental Attractor\" while it's in your bags and its Magical Awareness buff is missing. Not in a fight.")
         -- Reagents (Reagents.lua): low on vendor reagents, in cities and inns.
         local reagent=pane(FT:QuietButton(detail,"",232,32,"welcome")); self.reagentToggle=reagent
         reagent.icon:SetTexture("Interface\\Icons\\INV_Misc_Candle_01")

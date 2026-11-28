@@ -87,8 +87,19 @@ local hubs = {
             if n + g == 0 then return "None yet" end
             return (n > 0 and (n .. " marked") or "") .. (n > 0 and g > 0 and " · " or "") .. (g > 0 and (g .. (g == 1 and " guild" or " guilds")) or "")
         end},
+        {"EnemyStats", "PvP stats", "Ability_DualWield", function()
+            if not settings("Enemies").kd then return "Tracker off" end
+            local k, d = 0, 0; for _, r in pairs(type(FT.db.enemyKD) == "table" and FT.db.enemyKD or {}) do if type(r) == "table" then k = k + (r.k or 0); d = d + (r.d or 0) end end
+            return k .. " kills · " .. d .. " deaths"
+        end},
+        {"FriendMarks", "Marked group players", "Ability_Warrior_Disarm", function()
+            local n = 0; for _ in pairs(type(FT.db.friendMarkList) == "table" and FT.db.friendMarkList or {}) do n = n + 1 end
+            if not settings("FriendMarks").enabled then return "Off" end
+            return n == 0 and "None yet" or (n .. " marked")
+        end},
         {"EnemyNearby", "Nearby enemies", "INV_Misc_Spyglass_02", function() return onOff(settings("Enemies").nearby) end},
         {"TargetAlert", "Targeted alert", "Ability_Hunter_SniperShot", function() return onOff(settings("TargetAlert").enabled) end},
+        {"SapTracker", "Sap tracker", "Ability_Sap", function() return onOff(settings("SapTracker").enabled) end},
         {"QueueTimer", "Battlegrounds", "INV_Misc_PocketWatch_01", function() return "Timer " .. onOff(settings("QueueTimer").enabled):lower() .. " · release " .. onOff(settings("AutoRelease").enabled):lower() end},
         {"Trinkets", "Trinket menu", function() return FT:FactionIcon() end, function() local on = settings("Trinkets").enabled; local T = FT.modules.Trinkets; if on and T and T.Worn and not T:Worn() then return "On · no trinket yet" end; return onOff(on) end},
         {"EnemyCooldowns", "Enemy cooldowns", "Spell_Holy_BorrowedTime", function() return onOff(settings("EnemyCooldowns").enabled) end},
@@ -107,6 +118,7 @@ local hubs = {
         {"SystemMinimap", "Minimap", "map", function() return "Button, coordinates, grouping" .. ((function() local t = mod("TrackSwitch"); local m = t and t:Mode() or "off"; return m == "swap" and " · herbs/minerals" or (m == "herbs" and " · herbs on" or (m == "minerals" and " · minerals on" or "")) end)()) end},
         {"SystemQuests", "Quests and loot rolls", "INV_Misc_Book_08", function() return "Tracker and roll position" end},
         {"SystemErrors", "Error messages", "Ability_Rogue_Disguise", function() local s = settings("System"); return s.hideErrors and (s.errorsInCombat and "Hidden in a fight" or "Hidden") or "Shown" end},
+        {"AlertStack", "Alert stack", "Spell_ChargePositive", function() local m = mod("AlertStack"); local n = 0; if m then for _, c in ipairs(m.order) do if (not c.classOnly or c.classOnly == select(2, UnitClass("player"))) and m:Holds(c.key) then n = n + 1 end end end; return n .. (n == 1 and " alert" or " alerts") .. " in it" end},
         {"Movers", "Move elements", "move", function() local m = mod("Movers"); return m and m.active and "Moving now" or "Drag things on screen" end},
         {"MoveWindows", "Move game windows", "Ability_Hunter_Pathfinding", function() local s = settings("MoveWindows"); local n = 0; for _ in pairs(s.frames or {}) do n = n + 1 end; return s.enabled and (n > 0 and n .. " moved" or "On") or "Off" end},
     }},
@@ -181,7 +193,7 @@ local hubs = {
         {"GameTweaks", "Extra game options", "INV_Misc_Spyglass_03", function() return "Sharpness, grass, weather" end},
         {"SystemAddons", "Other addons", "INV_Misc_GroupLooking", function()
             local s = settings("System")
-            return s.layerSwapOff and "LayerSwap hosting stops at login" or "Nothing changed"
+            return s.layerSwapOff and "LayerSwap hosting kept off" or "Nothing changed"
         end},
         {"SystemCombatLog", "Combat logging", "INV_Misc_Book_11", function()
             local S = mod("System"); local s = settings("System")
@@ -209,9 +221,13 @@ local tips = {
     SystemGameplay = "Your group role, set from your talents.",
     SystemEffects = "Glows and shadows on your screen: Poised, stealth, death.",
     EnemyAlerts = "Alerts for stealth and marked players.",
-    EnemyMarks = "Players you marked.",
+    EnemyMarks = "Enemy players you marked.",
+    EnemyStats = "Your wins and losses against enemy players.",
+    FriendMarks = "Players on your side you warned yourself about: ninja looters, scammers.",
     EnemyNearby = "Enemy players you saw recently.",
     TargetAlert = "A small box when an enemy player near you targets you.",
+    SapTracker = "Rogues: who your Sap holds and for how long.",
+    AlertStack = "ForeverTools' small alerts in one place, resized to fit.",
     SystemBuffTimes = "Minutes on your buffs and the exact time left in their tooltip.",
     QueueTimer = "Battleground timer and auto release.",
     Diminish = "When crowd control will be shorter, or won't land.",
@@ -300,7 +316,7 @@ function FT:MovedPage(old, new)
 end
 FT:MovedPage("SystemPoised", "SystemEffects"); FT:MovedPage("SystemStealth", "SystemEffects"); FT:MovedPage("SystemDeath", "SystemEffects")
 -- Pages for one class only: other classes never see them (menu or search).
-FT.classOnly = {Totems = "SHAMAN", DruidMana = "DRUID", SystemPoised = {ROGUE = true, DRUID = true}, SystemStealth = {ROGUE = true, DRUID = true}}
+FT.classOnly = {SapTracker = "ROGUE", Totems = "SHAMAN", DruidMana = "DRUID", SystemPoised = {ROGUE = true, DRUID = true}, SystemStealth = {ROGUE = true, DRUID = true}}
 function FT:ForMyClass(name)
     local class = self.classOnly[name]
     if not class then return true end

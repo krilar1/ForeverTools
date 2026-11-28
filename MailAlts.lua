@@ -282,11 +282,24 @@ function Mail:FillName()
     if not box or not name or (box.GetText and box:GetText()~="") then return end
     box:SetText(name); if box.SetCursorPosition then box:SetCursorPosition(#name) end
 end
+-- The To: box ready to type in, its name selected: the first letter you
+-- type replaces it (and the game fills in the rest of an alt's name).
+function Mail:FocusName()
+    local box=_G.SendMailNameEditBox
+    local page=_G.SendMailFrame
+    if not box or not page or not page:IsVisible() then return end
+    box:SetFocus()
+    if box.HighlightText then box:HighlightText() end
+end
 function Mail:HookRemember()
     local box=_G.SendMailNameEditBox
     if not box or self.remember then return end
     -- The name as the mail goes out (the game empties the box after sending).
     if type(SendMail)=="function" then hooksecurefunc("SendMail",function(name) Mail.sending=name end) end
+    -- Opening the send page (the Send Mail tab, or the mailbox opening on it).
+    if _G.SendMailFrame and _G.SendMailFrame.HookScript then
+        _G.SendMailFrame:HookScript("OnShow",function() C_Timer.After(0,function() Mail:FillName(); Mail:FocusName() end) end)
+    end
     local b=CreateFrame("Button",nil,box); b:SetSize(18,18); self.remember=b
     b:SetFrameLevel((box:GetFrameLevel() or 1)+3)
     b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexture("Interface\\Icons\\INV_Letter_15")
@@ -314,10 +327,10 @@ events:SetScript("OnEvent",function(_,event)
     elseif event=="MAIL_SEND_SUCCESS" then
         if Mail.sending then Mail:SaveName(Mail.sending); Mail.sending=nil end
         -- After the game has emptied the send page.
-        if Mail:RememberOn() then C_Timer.After(.1,function() Mail:FillName() end) end
+        C_Timer.After(.1,function() Mail:FillName(); Mail:FocusName() end)
     else
         if Mail:On() then Mail:Hook(); Mail:Refresh() end
         if Mail:GoldOn() then Mail:HookGold() end
-        if FT.dbReady then Mail:HookRemember(); Mail:FillName() end
+        if FT.dbReady then Mail:HookRemember(); Mail:FillName(); C_Timer.After(0,function() Mail:FocusName() end) end
     end
 end)

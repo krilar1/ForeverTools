@@ -1,6 +1,6 @@
 local addonName, FT = ...
 FT.name = addonName
-FT.version = "1.12.0"
+FT.version = "1.13.0"
 FT.modules = {}
 FT.headingFont = "Fonts\\FRIZQT__.TTF"
 FT.bodyFont = "Fonts\\ARIALN.TTF"
@@ -105,6 +105,25 @@ end)
 function FT:RegisterModule(name, module) self.modules[name] = module end
 -- Run fn once on the next frame (or after delay), however many times this is
 -- called before then. Used so bursts of events lead to a single update.
+-- Alerts fade out instead of vanishing (1.12.1). FadeOut hides the frame
+-- when done; Unfade (before showing it again) stops a fade under way.
+function FT:FadeOut(f,duration)
+    if not f or not f:IsShown() or not f.CreateAnimationGroup then if f then f:Hide() end; return end
+    local g=f.ftFade
+    if g and g:IsPlaying() then return end
+    if not g then
+        g=f:CreateAnimationGroup(); g.alpha=g:CreateAnimation("Alpha"); g.alpha:SetToAlpha(0)
+        if g.SetToFinalAlpha then g:SetToFinalAlpha(true) end
+        g:SetScript("OnFinished",function() f:Hide(); f:SetAlpha(1) end)
+        f.ftFade=g
+    end
+    g.alpha:SetFromAlpha(f:GetAlpha() or 1); g.alpha:SetDuration(duration or .5)
+    g:Play()
+end
+function FT:Unfade(f)
+    local g=f and f.ftFade
+    if g and g:IsPlaying() then g:Stop(); f:SetAlpha(1) end
+end
 function FT:Coalesce(key, fn, delay)
     self.coalesced = self.coalesced or {}
     if self.coalesced[key] then return end
@@ -1297,6 +1316,21 @@ function FT:MakeChoice(button, list, get, set)
     local raw = button.label.ftRaw; if raw then button.label:SetText(raw) end
     return button
 end
+-- A setting where several choices can be on at once (when to say something:
+-- alone, party, raid...). The list stays open; each click turns one on or
+-- off. list: {{value, label, tooltip}, ...}; isOn(value), toggle(value).
+function FT:MakeMultiChoice(button, list, isOn, toggle)
+    button.multi = true
+    button.options = function()
+        local out = {}
+        for _, c in ipairs(type(list) == "function" and list() or list) do out[#out + 1] = {value = c[1], label = c[2], tooltip = c[3], selected = isOn(c[1]) and true or false} end
+        return out
+    end
+    button.onSelect = function(value) toggle(value) end
+    button:SetScript("OnClick", function() button.value = nil; button.menuWidth = math.max(button:GetWidth(), 200); FT:ShowChoices(button) end)
+    local raw = button.label.ftRaw; if raw then button.label:SetText(raw) end
+    return button
+end
 -- Decorative row icons go; one the page sets itself (a spell, a class) stays.
 function FT:PlainRow(button)
     local icon = button.icon
@@ -1660,6 +1694,8 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "srdebug" then if FT.SoftRes then FT:DebugBox("Soft reserves debug", function() FT.SoftRes:Debug() end) end
     elseif command == "dr" then if FT.modules.Diminish then FT:DebugBox("Diminishing returns", function() FT.modules.Diminish:Diagnose() end) end
     elseif command == "countdebug" then if FT.Bags and FT.Bags.Debug then FT:DebugBox("Item counts debug", function() FT.Bags:Debug() end) end
+    elseif command == "kickdebug" then if FT.modules.Interrupts then FT:DebugBox("Interrupt message debug", function() FT.modules.Interrupts:KickDebug() end) end
+    elseif command == "keydebug" then if FT.modules.SmartKey then FT:DebugBox("Smart key debug", function() FT.modules.SmartKey:Debug() end) end
     elseif command == "nearbydebug" then if FT.Enemies and FT.Enemies.NearbyDebug then FT:DebugBox("Nearby enemies debug", function() FT.Enemies:NearbyDebug() end) end
     elseif command == "lag" then if FT.modules.Lag then FT.modules.Lag:Start() end
     elseif command == "enemycd" then if FT.modules.EnemyCooldowns then FT:DebugBox("Enemy cooldowns", function() FT.modules.EnemyCooldowns:Diagnose() end) end
@@ -1989,6 +2025,8 @@ function FT:ShowChoices(owner)
             row:HookScript("OnLeave", function() GameTooltip:Hide() end)
             row:SetScript("OnClick", function(clicked)
                 local current = menu.owner; local selected = clicked.item
+                -- Several can be on: flip this one and keep the list open.
+                if current.multi then current.onSelect(selected.value); menu.owner = nil; FT:ShowChoices(current); return end
                 menu:Hide(); current.onSelect(selected.value); FT:Peeked(current)
                 FT:FollowMaster(current, selected.value)
             end)
@@ -2005,7 +2043,7 @@ function FT:ShowChoices(owner)
             else row.icon:SetTexture(item.icon); if row.icon.ftAtlas then row.icon:SetTexCoord(.07, .93, .07, .93); row.icon.ftAtlas = nil end end
             row.icon:SetAlpha(1); row.icon:SetSize(20, 20)
         else row.icon:SetAlpha(0); row.icon:SetWidth(1) end
-        self:SetSelected(row, owner.value == item.value)
+        self:SetSelected(row, owner.multi and item.selected or (not owner.multi and owner.value == item.value))
         -- Unavailable choices stay visible (greyed) and explain themselves on hover.
         if row.SetMotionScriptsWhileDisabled then row:SetMotionScriptsWhileDisabled(true) end
         row:SetEnabled(not item.disabled); row:SetAlpha(item.disabled and .45 or 1)

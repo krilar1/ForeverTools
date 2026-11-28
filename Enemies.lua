@@ -19,9 +19,18 @@ local function text(v) if plain(v) and type(v)=="string" and v~="" then return v
 local function number(v) if plain(v) and type(v)=="number" then return v end end
 local function now() return GetTime and GetTime() or 0 end
 local function stamp() return time and time() or 0 end
-local STEALTH_IDS={[1784]=1,[1785]=1,[1786]=1,[1787]=1,[1856]=1,[1857]=1,[11327]=1,[11329]=1,[5215]=1,[6783]=1,[9913]=1,[20580]=1,[58984]=1,[66]=1,[32612]=1}
-local STEALTH_NAMES={Stealth=true,Prowl=true,Vanish=true,Shadowmeld=true,Invisibility=true}
+-- Rogues' Stealth and Vanish, druids' Prowl, and Shadowmeld (night elves of
+-- any class). Nothing else (a mage's Invisibility is not stealth).
+local STEALTH_IDS={[1784]=1,[1785]=1,[1786]=1,[1787]=1,[1856]=1,[1857]=1,[11327]=1,[11329]=1,[5215]=1,[6783]=1,[9913]=1,[20580]=1,[58984]=1}
+local STEALTH_NAMES={Stealth=true,Prowl=true,Vanish=true,Shadowmeld=true}
+local SHADOWMELD_IDS={[20580]=1,[58984]=1}
 local STEALTHY={ROGUE=true,DRUID=true}
+-- Only stealth classes count; Shadowmeld counts for anyone.
+local function stealthFits(class,id,name)
+    if (plain(id) and SHADOWMELD_IDS[id]) or (plain(name) and name=="Shadowmeld") then return true end
+    if class==nil then return true end
+    return STEALTHY[class]==true
+end
 -- The picture of the stealth spell (Stealth, Prowl, Shadowmeld ...), shown
 -- on the alert and the list instead of the class icon.
 local function spellIcon(id)
@@ -32,8 +41,9 @@ local function spellIcon(id)
     if tex and plain(tex) and (type(tex)=="number" or type(tex)=="string") then return tex end
 end
 -- Settings() runs on every aura change and sighting: its lists are made once.
-local OFF_KEYS={"stealth","fade","marks","nearby","instances","kd"}
-local ON_KEYS={"sound","flash","markTooltip"}
+-- shareGuild/shareFriends: send your marks; shared: marks from guild and friends (EnemyShare.lua).
+local OFF_KEYS={"stealth","fade","marks","nearby","instances","kd","shareGuild","shareFriends"}
+local ON_KEYS={"sound","flash","markTooltip","shared"}
 local NEAR_TIMES={[15]=15,[30]=30,[60]=60,[120]=120,[300]=300,[600]=600,[900]=900}
 local PLACE_PAIRS={{"x","y"},{"nearX","nearY"}}
 function E:Settings()
@@ -75,24 +85,53 @@ function E:Active()
     end
     return true
 end
+-- Who you are dueling: set when a duel is asked for (by you or them),
+-- cleared when it ends.
+function E:DuelingWith(unit)
+    local d=self.duel
+    if not d or now()-d.at>600 then return false end
+    local ok,name=pcall(UnitName,unit)
+    return ok and plain(name) and name==d.name or false
+end
+function E:DuelStarted(who)
+    if not plain(who) or type(who)~="string" then return end
+    local name=who
+    if UnitExists and UnitExists(who) then local ok,n=pcall(UnitName,who); if ok and plain(n) then name=n end end
+    name=Ambiguate and Ambiguate(name,"none") or name:match("^[^-]+")
+    self.duel={name=name,at=now()}
+end
+if hooksecurefunc and StartDuel then hooksecurefunc("StartDuel",function(who) E:DuelStarted(who) end) end
 -- An enemy player, read from a unit. nil when it is not one, or hidden.
 function E:Read(unit,duelToo)
     if not unit or not UnitIsPlayer then return end
     local ok,isPlayer=pcall(UnitIsPlayer,unit); if not ok or not plain(isPlayer) or not isPlayer then return end
     local okEnemy,enemy=pcall(UnitIsEnemy,"player",unit)
     if not okEnemy or not plain(enemy) then return end
-    -- In a duel your own faction is not "enemy", only attackable.
-    if not enemy and duelToo and UnitCanAttack then
+    -- In a duel your own faction is not "enemy", only attackable: then only
+    -- the one you duel counts (even when the game hides their faction).
+    local dueling=duelToo and self:DuelingWith(unit)
+    if not enemy and dueling and UnitCanAttack then
         local okA,attack=pcall(UnitCanAttack,"player",unit)
         enemy=okA and plain(attack) and attack==true
+        if enemy then duelToo="duel" end
     end
     if not enemy then return end
+    -- Your guild and your group are never enemies (a free-for-all spot or a
+    -- duel of their own can make them attackable), unless you duel them.
+    if not dueling then
+        for _,fn in ipairs({UnitIsInMyGuild or false,UnitInParty or false,UnitInRaid or false}) do
+            if fn then local okF,yes=pcall(fn,unit); if okF and plain(yes) and yes then return end end
+        end
+    end
     -- A duel makes your own faction hostile for a while: only the other faction counts.
     if UnitFactionGroup then
         local okA,mine=pcall(UnitFactionGroup,"player"); local okB,theirs=pcall(UnitFactionGroup,unit)
         if okA and okB and plain(mine) and plain(theirs) and type(mine)=="string" and mine==theirs then
-            -- Stealth alerts still count someone you duel (marked by duel).
-            if not duelToo then return end
+            -- Stealth alerts still count someone you duel, and only them: a
+            -- guildie or anyone else of your faction you could attack (a
+            -- free-for-all spot, a duel of their own) never counts (1.12.1:
+            -- a guildie's Invisibility gave a stealth alert).
+            if not dueling then return end
             duelToo="duel"
         end
     end
@@ -187,6 +226,10 @@ function E:Saw(info,unit)
         -- Not for someone you just marked yourself: the alert waits until
         -- they have been out of view and come back.
         if self:Settings().marks and not entry.markedHere then self:Alert(info,"marked") end
+    elseif FT.EnemyShare and self:Settings().marks then
+        -- Marked by a guildie or friend: the purple alert.
+        local shared=FT.EnemyShare:Find(info)
+        if shared then shared.seen=stamp(); self:Alert(info,"shared") end
     end
     -- Many sightings come at once in a crowd: the list is redrawn once for them.
     self:QueueStrip()
@@ -197,12 +240,14 @@ function E:QueueStrip() FT:Coalesce("enemyStrip",stripNow,.2) end
 -- them): their Stealth / Prowl buff is read when they come into view.
 function E:InStealth(unit)
     if not C_UnitAuras or not C_UnitAuras.GetAuraDataByIndex then return nil end
+    local okC,_,class=pcall(UnitClass,unit); class=okC and plain(class) and class or nil
     for i=1,40 do
         local ok,a=pcall(C_UnitAuras.GetAuraDataByIndex,unit,i,"HELPFUL")
         if not ok or not a then return nil end
         if plain(a) and type(a)=="table" then
             local id,name=a.spellId,a.name
-            if (plain(id) and STEALTH_IDS[id]) or (plain(name) and type(name)=="string" and STEALTH_NAMES[name]) then
+            if ((plain(id) and STEALTH_IDS[id]) or (plain(name) and type(name)=="string" and STEALTH_NAMES[name]))
+                and stealthFits(class,id,name) then
                 local icon=a.icon
                 if not (plain(icon) and (type(icon)=="number" or type(icon)=="string")) then icon=plain(id) and spellIcon(id) or nil end
                 return plain(name) and name or "Stealth",icon
@@ -366,6 +411,7 @@ function E:Cast(unit,spellID)
     -- Someone you duel (your own faction) counts here too, but is not
     -- listed as an enemy.
     local info=self:Read(unit,true); if not info then return end
+    if not stealthFits(info.class,spellID,self:SpellName(spellID)) then return end
     info.spell=self:SpellName(spellID); info.spellIcon=spellIcon(spellID)
     if not info.duel then self:Saw(info,unit) end
     self:Alert(info,"stealth")
@@ -394,9 +440,14 @@ function E:Notice()
     f.pulse=pulse
     f:RegisterForClicks("LeftButtonUp","RightButtonUp"); f:RegisterForDrag("LeftButton"); f:SetMovable(true)
     f:SetScript("OnClick",function(_,button)
-        -- Any click dismisses it; settings live in /ft, not on the alert.
-        if not self.moving then f:Hide() end
+        -- Right-click dismisses it. Left-click targets them (E:SyncClick's
+        -- button lies on top out of a fight); in a fight the game lets no
+        -- addon target from a new alert.
+        if self.moving then return end
+        if button=="RightButton" then f:Hide()
+        elseif UIErrorsFrame then UIErrorsFrame:AddMessage("Can't target from the alert in a fight. Right-click to close it.",1,.1,.1) end
     end)
+    f:HookScript("OnHide",function() E:SyncClick() end)
     f:SetScript("OnDragStart",function() if self.moving then f:StartMoving() end end)
     f:SetScript("OnDragStop",function()
         f:StopMovingOrSizing()
@@ -404,10 +455,41 @@ function E:Notice()
         if x and y then local scale=f:GetScale(); s.x,s.y=x*scale,y*scale end
         self:Position()
     end)
-    FT:Tooltip(f,"Enemy alert","Click to dismiss.")
+    FT:Tooltip(f,"Enemy alert","Left-click: target them (not in a fight).\nRight-click: close.")
     f:Hide()
     self.notice=f
     return f
+end
+-- Left-click to target: a secure button laid over the alert (only addons'
+-- secure buttons may target). It is its own frame on UIParent, placed over
+-- the alert, so the alert itself can still come and go in a fight; the
+-- button is only there out of a fight (it can't move or change in one).
+function E:ClickButton()
+    if self.clickButton~=nil then return self.clickButton or nil end
+    local ok,b=pcall(CreateFrame,"Button","ForeverToolsEnemyAlertTarget",UIParent,"SecureActionButtonTemplate")
+    if not ok or not b then self.clickButton=false; return nil end
+    self.clickButton=b
+    b:SetFrameStrata("HIGH"); b:SetFrameLevel(50)
+    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b:SetAttribute("type1","macro"); b:SetAttribute("macrotext","")
+    b:HookScript("OnClick",function(_,button)
+        if button=="RightButton" and self.notice and not InCombatLockdown() then self.notice:Hide() end
+    end)
+    FT:Tooltip(b,"Enemy alert","Left-click: target them.\nRight-click: close.")
+    b:Hide()
+    return b
+end
+function E:SyncClick()
+    if InCombatLockdown() then return end
+    local b=self:ClickButton(); if not b then return end
+    local f=self.notice
+    if not f or not f:IsShown() or self.moving or self.previewKind or not self.alertInfo then b:Hide(); return end
+    local ratio=f:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    local left,bottom,w,h=f:GetLeft(),f:GetBottom(),f:GetWidth(),f:GetHeight()
+    if not (left and bottom and w and h) then b:Hide(); return end
+    b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",left*ratio,bottom*ratio); b:SetSize(w*ratio,h*ratio)
+    b:SetAttribute("macrotext",self:TargetText(self.alertInfo))
+    b:Show()
 end
 -- A short glow along the screen's edges, for alerts you might miss.
 function E:Flash(color)
@@ -446,14 +528,16 @@ function E:Position()
     if s.x and s.y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",s.x/s.size,s.y/s.size)
     else f:SetPoint("TOP",UIParent,"TOP",0,-140/s.size) end
 end
-local titles={stealth="Enemy went into stealth",faded="Enemy dropped from view",spotted="Stealthed enemy spotted",marked="Marked player nearby"}
+local PURPLE={.74,.47,1}
+local titles={stealth="Enemy went into stealth",faded="Enemy dropped from view",spotted="Stealthed enemy spotted",marked="Marked player nearby",shared="Guild target nearby"}
 function E:Alert(info,kind,preview)
     local s=self:Settings()
     if not preview and FT:NoControl() then return end
     if not preview then
-        if kind=="marked" and InCombatLockdown() then return end
-        if kind=="marked" and not s.marks then return end
-        if kind~="marked" and not s.stealth then return end
+        local markKind=kind=="marked" or kind=="shared"
+        if markKind and InCombatLockdown() then return end
+        if markKind and not s.marks then return end
+        if not markKind and not s.stealth then return end
         -- Once per player per minute (marked) or half minute (stealth).
         -- Seen going into stealth and seen while stealthed: one alert.
         local key=(kind=="spotted" and "stealth" or kind)..":"..(info.guid or info.name or "?")
@@ -462,41 +546,54 @@ function E:Alert(info,kind,preview)
         -- fight keeps popping in and out of view); marked players once a minute.
         -- A stealthed player you can see stays one alert: their nameplate
         -- comes and goes as they move, which was a new alert every time.
-        local gap=kind=="marked" and 60 or kind=="stealth" and 15 or 30
+        local gap=(kind=="marked" or kind=="shared") and 60 or kind=="stealth" and 15 or 30
         if last and now()-last<gap then return end
         self.alerted[key]=now()
     end
     -- The list shows who went into stealth, and comes up if it was hidden.
     if not preview then
         local entry=info.guid and self.seen[info.guid]
-        if entry and kind~="marked" then entry.stealthAt=now(); entry.stealthIcon=info.spellIcon end
+        if entry and kind~="marked" and kind~="shared" then entry.stealthAt=now(); entry.stealthIcon=info.spellIcon; entry.stealthSpell=info.spell end
         self:Wake(12)
     end
     -- A marked player is always the stronger, red alert.
     local danger=kind=="marked" or (self:IsMarked(info) and true or false)
+    -- Marked by a guildie or friend (and not by you): purple.
+    -- (A stealth alert for them stays gold, with their reason.)
+    local sharedMark=not danger and FT.EnemyShare and (FT.EnemyShare:Find(info) or (preview and kind=="shared" and {by="Krilar",note="Corpse camped our lowbies",via="guild"})) or nil
     local f=self:Notice(); self:Position()
-    local color=danger and RED or GOLD
-    skinPanel(f,"enemyAlert",{.06,.045,.02,.95},{color[1]*.85,color[2]*.85,color[3]*.85,1},{semantic=danger})
-    f.icon:SetTexture((kind~="marked" and info.spellIcon) or self:ClassIcon(info.class))
-    f.title:SetText(((danger and kind~="marked") and ("Marked player · "..titles[kind]:lower()) or titles[kind] or "Enemy nearby")..(preview and not self.moving and " — preview" or ""))
+    local color=danger and RED or (kind=="shared" and PURPLE) or GOLD
+    skinPanel(f,"enemyAlert",{.06,.045,.02,.95},{color[1]*.85,color[2]*.85,color[3]*.85,1},{semantic=danger or kind=="shared"})
+    f.icon:SetTexture((kind~="marked" and kind~="shared" and info.spellIcon) or self:ClassIcon(info.class))
+    -- Stealth: just the spell (Stealth, Prowl, Vanish, Shadowmeld) over the name.
+    local title=((kind=="stealth" or kind=="spotted") and info.spell) or titles[kind] or "Enemy nearby"
+    if kind=="shared" and sharedMark and sharedMark.via=="friend" then title="Friend's target nearby" end
+    if danger and kind~="marked" then title="Marked player · "..((kind=="stealth" or kind=="spotted") and title or title:lower()) end
+    f.title:SetText(title..(preview and not self.moving and " — preview" or ""))
     f.title:SetTextColor(color[1],color[2],color[3])
     local r,g,b=self:ClassColor(info.class)
-    f.name:SetText(string.format("|cff%02x%02x%02x%s|r  |cffb8ab8a%s%s|r",r*255,g*255,b*255,self:FullName(info),self:Describe(info),info.spell and (" · "..info.spell) or ""))
+    f.name:SetText(string.format("|cff%02x%02x%02x%s|r  |cffb8ab8a%s%s|r",r*255,g*255,b*255,self:FullName(info),self:Describe(info),(info.spell and kind~="stealth" and kind~="spotted") and (" · "..info.spell) or ""))
     local mark=self:IsMarked(info)
     local reason=mark and self:Reason(mark) or (preview and kind=="marked" and "Camped me in Duskwood")
-    f.reason:SetText(reason and ("Reason: "..reason) or ""); f.reason:SetShown(reason~=nil)
-    f:SetHeight(reason and 62 or 48)
+    local reasonText=reason and ("Reason: "..reason)
+    if not mark and sharedMark then reasonText=FT.EnemyShare:Reason(sharedMark) end
+    f.reason:SetText(reasonText or ""); f.reason:SetShown(reasonText~=nil)
+    f.reason:SetTextColor(unpack((not mark and sharedMark) and {.85,.7,1} or {1,.55,.45}))
+    f:SetHeight(reasonText and 62 or 48)
     self.noticeKind=kind
-    f:Show(); f.pulse:Stop(); f.pulse:Play()
+    self.alertInfo=not preview and info or nil
+    FT:Unfade(f); f:Show(); f.pulse:Stop(); f.pulse:Play()
+    self:SyncClick()
     self.token=(self.token or 0)+1
     local token=self.token
     C_Timer.After(danger and 3 or 1.8,function() if self.token==token and f.pulse then f.pulse:Stop() end end)
-    C_Timer.After(danger and 12 or 7,function() if self.token==token and not self.moving and not self.previewKind then f:Hide() end end)
+    C_Timer.After(danger and 12 or 7,function() if self.token==token and not self.moving and not self.previewKind then f.pulse:Stop(); FT:FadeOut(f,.6) end end)
     if s.flash and not self.moving then self:Flash(color) end
     if s.sound and not preview and SOUNDKIT and SOUNDKIT.RAID_WARNING and PlaySound then pcall(PlaySound,SOUNDKIT.RAID_WARNING,"Master") end
 end
 function E:Preview(kind)
-    self:Alert({guid="preview",name=kind=="marked" and "Gankalot" or "Sneakyboi",class="ROGUE",level=24,spell=kind=="stealth" and "Stealth" or nil},kind or "stealth",true)
+    local name=kind=="marked" and "Gankalot" or kind=="shared" and "Toxicmage" or "Sneakyboi"
+    self:Alert({guid="preview",name=name,class=kind=="shared" and "MAGE" or "ROGUE",level=kind=="shared" and 31 or 24,spell=kind=="stealth" and "Stealth" or nil},kind or "stealth",true)
 end
 -- Preview switch on the page: the alert stays on screen until switched off
 -- (or the page closes). One kind at a time.
@@ -558,7 +655,7 @@ end
 local STEALTH_TAG=30 -- seconds a row says "stealth" after they vanished
 local function ago(e)
     if e.logged then return short(stamp()-(e.seen or stamp())) end
-    if e.stealthAt and now()-e.stealthAt<STEALTH_TAG then return "|cffffd100stealth|r" end
+    if e.stealthAt and now()-e.stealthAt<STEALTH_TAG then return "|cffffd100"..(e.stealthSpell or "Stealth").."|r" end
     -- In view: how long you've seen them (1s, 2s ...); out of view: how long ago.
     if e.unit then local t=now()-(e.since or e.last or now()); return t<1 and "now" or short(t) end
     return short(now()-(e.last or now()))
@@ -570,12 +667,14 @@ local function fillRow(row,e)
     row.icon:SetTexture(stealthy and e.stealthIcon or E:ClassIcon(e.class))
     local r,g,b=E:ClassColor(e.class)
     local marked=E:IsMarked(e)
-    row.name:SetText((marked and "|cffff4433!|r " or "")..E:FullName(e)); row.name:SetTextColor(r,g,b)
+    local shared=not marked and FT.EnemyShare and FT.EnemyShare:Find(e)
+    row.name:SetText((marked and "|cffff4433!|r " or shared and "|cffbd8cff!|r " or "")..E:FullName(e)); row.name:SetTextColor(r,g,b)
     -- Too high to see (a skull): at least ten levels above you.
     local mine=UnitLevel and tonumber(UnitLevel("player"))
     row.level:SetText(e.level and e.level>0 and e.level or (mine and mine>0 and ("|cffff5a3c"..math.min(mine+10,GetMaxPlayerLevel and GetMaxPlayerLevel() or 60).."+|r") or "??"))
     row.ago:SetText(ago(e))
-    row.mark:SetShown(marked~=nil)
+    if marked then row.mark:SetColorTexture(.8,.1,.05,.28) elseif shared then row.mark:SetColorTexture(.5,.25,.85,.28) end
+    row.mark:SetShown(marked~=nil or shared~=nil)
     -- Out of view: faded, and greyer once half the "Keep for" time is gone.
     local alpha=1
     if not (e.unit or e.logged) then alpha=(now()-(e.last or now()))>E:Settings().nearTime/2 and .4 or .7 end
@@ -585,7 +684,7 @@ local function rowTooltip(owner)
     local e=owner.entry; if not e then return end
     GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
     local r,g,bl=E:ClassColor(e.class)
-    GameTooltip:SetText(e.name or "?",r,g,bl)
+    GameTooltip:SetText(E:FullName(e) or e.name or "?",r,g,bl)
     GameTooltip:AddLine(E:Describe(e)..(e.guild and ("  <"..e.guild..">") or ""),.96,.93,.86)
     if e.logged then
         local B=FT.Bags
@@ -594,11 +693,14 @@ local function rowTooltip(owner)
     else
         local s=math.floor(now()-(e.last or now()))
         GameTooltip:AddLine(e.unit and "In view now" or ("Seen "..s.." s ago"),.72,.66,.55)
-        if e.stealthAt and now()-e.stealthAt<STEALTH_TAG then GameTooltip:AddLine("Went into stealth "..math.floor(now()-e.stealthAt).." s ago",1,.82,0) end
+        if e.stealthAt and now()-e.stealthAt<STEALTH_TAG then GameTooltip:AddLine((e.stealthSpell or "Stealth").." "..math.floor(now()-e.stealthAt).." s ago",1,.82,0) end
     end
     local mark=E:IsMarked(e)
     if mark then local why=E:Reason(mark); GameTooltip:AddLine("Marked"..(why and (": "..why) or " by you"),1,.3,.25,true) end
-    local kd=E:KDText(e); if kd then GameTooltip:AddLine(kd,.96,.82,.45) end
+    local shared=not mark and FT.EnemyShare and FT.EnemyShare:Find(e)
+    if shared then GameTooltip:AddLine(E:SharedLine(shared),.74,.55,1,true) end
+    -- Kills and deaths against them (the tracker on: also 0 - 0).
+    if E:Settings().kd then GameTooltip:AddLine(E:KDText(e) or "Kills 0 · Deaths 0",.96,.82,.45) end
     if owner.secure then GameTooltip:AddLine(owner.combatNew and "Click to target after the fight." or "Click to target.",.1,1,.1) end
     GameTooltip:AddLine(mark and "Right-click: change reason or remove mark." or "Right-click: mark player.",.72,.66,.55)
     GameTooltip:Show()
@@ -906,7 +1008,8 @@ function E:StripEntries()
     end
     -- Each player's mark is looked up once, not on every comparison (a
     -- crowd made this the addon's busiest code).
-    for _,e in ipairs(list) do e.sortMark=self:IsMarked(e) and 1 or 0 end
+    local share=FT.EnemyShare
+    for _,e in ipairs(list) do e.sortMark=self:IsMarked(e) and 2 or (share and share:Find(e) and 1) or 0 end
     table.sort(list,byMarkThenLast)
     return list
 end
@@ -932,6 +1035,7 @@ local function targetText(e)
     end
     return table.concat(lines,"\n")
 end
+function E:TargetText(e) return targetText(e) end
 -- The header: full (title and count) or, collapsed or empty, a small tab.
 function E:LayoutHeader(f,count,compact)
     local s=self:Settings()
@@ -996,8 +1100,13 @@ function E:UpdateStrip()
     local count=#list
     local compact=s.nearCollapsed or count==0
     self:LayoutHeader(f,count,compact)
+    -- Scrolled down a list that keeps growing: stay on the same players
+    -- (new sightings come in at the top and used to push others into view).
+    if log and (self.logOffset or 0)>0 and self.logAnchor then
+        for i,e in ipairs(list) do if e==self.logAnchor then if i>1 then self.logOffset=i-1 end; break end end
+    end
     local offset=log and math.max(0,math.min(self.logOffset or 0,count-s.nearRows)) or 0
-    if log then self.logOffset=offset end
+    if log then self.logOffset=offset; self.logAnchor=offset>0 and list[offset+1] or nil end
     -- The rows are filled even while folded, so opening the list in a
     -- fight shows them right away.
     local filled=math.max(0,math.min(s.nearRows,count-offset))
@@ -1139,7 +1248,7 @@ function E:TitleMenu(owner)
 end
 function E:ScrollLog(delta)
     if (self.view or "near")=="near" then return end
-    self.logOffset=math.max(0,(self.logOffset or 0)-delta*3)
+    self.logOffset=math.max(0,(self.logOffset or 0)-delta*3); self.logAnchor=nil
     self:UpdateStrip()
 end
 function E:ClearLog() FT.db.enemyLog={}; self.logOffset=0; self:UpdateStrip(); self:Refresh() end
@@ -1258,6 +1367,7 @@ end
 -- After a fight the list is laid out again (new players get their own row).
 local fightEnd=CreateFrame("Frame"); fightEnd:RegisterEvent("PLAYER_REGEN_ENABLED")
 fightEnd:SetScript("OnEvent",function()
+    E:SyncClick()
     if E.pendingLayout and FT.dbReady then E:PlaceStrip(); E:UpdateStrip() end
     local key=E.reasonLater; E.reasonLater=nil
     if key and FT.dbReady and E:Marks()[key] and not E:Marks()[key].note then E:AskReason(key) end
@@ -1277,9 +1387,13 @@ function E:Mark(info,note)
     local seen=info.guid and self.seen[info.guid]
     if seen then seen.markedHere=true end
     self:RefreshMarks(); self:UpdateStrip()
+    if FT.EnemyShare then FT.EnemyShare:Changed(key) end
     return key
 end
-function E:Unmark(key) self:Marks()[key]=nil; self:RefreshMarks(); self:UpdateStrip() end
+function E:Unmark(key)
+    self:Marks()[key]=nil; self:RefreshMarks(); self:UpdateStrip()
+    if FT.EnemyShare then FT.EnemyShare:Changed(key) end
+end
 -- Mark a whole guild (kill-list). Returns its key.
 function E:MarkGuild(guild,note)
     local k=guildKey(guild); if not k then return end
@@ -1351,10 +1465,18 @@ end
 -- empty), changed later on the Marked players page.
 function E:AskReason(key)
     local m=key and self:Marks()[key]; if not m then return end
-    FT:AskText("Why are you marking "..(m.name or "this player").."? (optional)",m.note or "",function(value)
+    local with=self:SharedWith()
+    FT:AskText("Why are you marking "..(m.name or "this player").."? (optional)"..(with and ("\n|cffbd8cffShared with "..with..", with your name.|r") or ""),m.note or "",function(value)
         value=type(value)=="string" and value:gsub("^%s+",""):gsub("%s+$","") or ""
         m.note=value~="" and value:sub(1,60) or nil; self:RefreshMarks()
+        if FT.EnemyShare then FT.EnemyShare:Changed(key) end
     end,60)
+end
+-- Who your marks are shared with, for the reason question ("" when not shared).
+function E:SharedWith()
+    local s=self:Settings()
+    if s.shareGuild and s.shareFriends then return "your guild and friends"
+    elseif s.shareGuild then return "your guild" elseif s.shareFriends then return "your friends" end
 end
 -- Mark someone only once you have pressed OK (a reason is optional);
 -- Cancel or Escape leaves them unmarked. In a fight the game blocks the
@@ -1372,7 +1494,8 @@ function E:AskMark(info,done)
         E.reasonLater=self:Marks()[self:Key(info2)] and self:Key(info2) or nil
         return
     end
-    local title="Mark "..info.name.."? Why (optional):"
+    local with=self:SharedWith()
+    local title="Mark "..info.name.."? Why (optional):"..(with and ("\n|cffbd8cffShared with "..with..", with your name.|r") or "")
     -- A fight starts while the question is open: ForeverTools closes its
     -- questions then (they are in the way). They are marked anyway, and the
     -- reason is asked after the fight.
@@ -1393,6 +1516,8 @@ end
 -- starts and stays away until it ends (the list still shows them in red).
 local fightStart=CreateFrame("Frame"); fightStart:RegisterEvent("PLAYER_REGEN_DISABLED")
 fightStart:SetScript("OnEvent",function()
+    -- The target button can't stay: it could not follow the alert in the fight.
+    if E.clickButton then E.clickButton:Hide() end
     local f=E.notice
     if f and E.noticeKind=="marked" and not E.moving and not E.previewKind and f:IsShown() then f:Hide() end
 end)
@@ -1425,6 +1550,10 @@ function E:HookMenus()
         end)
     end
 end
+-- "Marked by Krilar (guild): reason" for a mark a guildie or friend shared.
+function E:SharedLine(m)
+    return "Marked by "..(m.by or "?").." ("..(m.via=="friend" and "friend" or "guild")..")"..(m.note and (": "..m.note) or "")
+end
 -- "Marked by you" on their tooltip.
 function E:TooltipLine(tip)
     local s=self:Settings()
@@ -1434,12 +1563,14 @@ function E:TooltipLine(tip)
     if not ok or not plain(unit) or type(unit)~="string" then return end
     local info=self:Read(unit); if not info then return end
     local mark=marks and self:IsMarked(info)
+    local shared=marks and not mark and FT.EnemyShare and FT.EnemyShare:Find(info)
     local kd=self:KDText(info)
-    if not mark and not kd then return end
+    if not mark and not shared and not kd then return end
     if mark then
         local why=self:Reason(mark)
         tip:AddLine(why and ("Marked: "..why) or "Marked by you",1,.3,.25,true)
     end
+    if shared then tip:AddLine(self:SharedLine(shared),.74,.55,1,true) end
     if kd then tip:AddLine(kd,.96,.82,.45) end
     tip:Show()
 end
@@ -1469,7 +1600,7 @@ function E:KDCount(entry,field)
     local r=all[key]
     if not r then r={k=0,d=0}; all[key]=r end
     r.name=entry.name; r.realm=entry.realm; r.class=entry.class or r.class
-    r[field]=(r[field] or 0)+1; r.last=stamp()
+    r[field]=(r[field] or 0)+1; r.last=stamp(); r.first=r.first or r.last
     return r
 end
 local function mine(guid)
@@ -1555,7 +1686,7 @@ end)
 -- Events -----------------------------------------------------------------------------
 local events=CreateFrame("Frame")
 local listening={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_SPELLCAST_SUCCEEDED","PLAYER_TARGET_CHANGED","UPDATE_MOUSEOVER_UNIT","PLAYER_ENTERING_WORLD","UNIT_AURA",
-    "PLAYER_FOCUS_CHANGED","UNIT_TARGET","PLAYER_SOFT_ENEMY_CHANGED","UNIT_FACTION","UNIT_NAME_UPDATE","PLAYER_REGEN_ENABLED"}
+    "PLAYER_FOCUS_CHANGED","UNIT_TARGET","PLAYER_SOFT_ENEMY_CHANGED","UNIT_FACTION","UNIT_NAME_UPDATE","PLAYER_REGEN_ENABLED","DUEL_REQUESTED","DUEL_FINISHED"}
 function E:Apply()
     local on=self:AnyOn()
     for _,event in ipairs(listening) do
@@ -1574,6 +1705,8 @@ events:SetScript("OnEvent",function(_,event,unit,arg2,spellID)
     elseif event=="NAME_PLATE_UNIT_REMOVED" then E:PlateRemoved(unit)
     elseif event=="UNIT_SPELLCAST_SUCCEEDED" then E:Cast(unit,spellID)
     elseif event=="UNIT_AURA" then E:AuraChanged(unit,arg2)
+    elseif event=="DUEL_REQUESTED" then E:DuelStarted(unit)
+    elseif event=="DUEL_FINISHED" then C_Timer.After(3,function() E.duel=nil end)
     elseif event=="PLAYER_TARGET_CHANGED" then if E:Active() then E:CheckSpotted("target"); E:Saw(E:Read("target"),nil) end
     elseif event=="UPDATE_MOUSEOVER_UNIT" then if E:Active() then E:CheckSpotted("mouseover"); E:Saw(E:Read("mouseover"),nil) end
     elseif event=="PLAYER_FOCUS_CHANGED" then E:Look("focus")
@@ -1601,9 +1734,9 @@ FT.Enemies=E
 -- Settings pages ---------------------------------------------------------------------
 local function width(name) local hub=FT:HubOf(name); return hub and hub.width or 540 end
 local alertSwitches={
-    {"stealth","Stealth alerts","Ability_Stealth","Alert when an enemy player near you goes into stealth."},
+    {"stealth","Stealth alerts","Ability_Stealth","Alert when an enemy rogue or druid near you uses Stealth, Vanish or Prowl, or anyone uses Shadowmeld. The alert shows the spell, its icon and who."},
     {"fade","Also when a rogue or druid drops from view","Ability_Vanish","A guess: also alert when an enemy rogue or druid vanishes without dying. Also fires when they just walk out of sight."},
-    {"marks","Marked player alerts","Ability_Hunter_SniperShot","Red alert when a player you marked shows up."},
+    {"marks","Marked player alerts","Ability_Hunter_SniperShot","Red alert when a player you marked shows up. Purple when a guildie or friend marked them (Marked players > Share my marks)."},
     {"flash","Screen-edge flash","Spell_Holy_SearingLight","The screen edges glow briefly with every alert."},
     {"sound","Sound","INV_Misc_Bell_01","Play the raid warning sound with every alert."},
     {"instances","Also in battlegrounds and arenas","INV_BannerPVP_01","Keep alerts and the list on in battlegrounds and arenas."},
@@ -1629,6 +1762,7 @@ function E:Refresh()
         local s=self:Settings()
         near.toggle.label:SetText("Nearby enemies: "..(s.nearby and "On" or "Off")); FT:SetSelected(near.toggle,s.nearby)
         near.keep.label:SetText("Keep for: "..E:KeepLabel(s.nearTime))
+        near.kd.label:SetText("Kills and deaths: "..(s.kd and "On" or "Off")); FT:SetSelected(near.kd,s.kd)
         near.dock.label:SetText("Anchor to: "..(E.dockLabels[s.nearDock] or "None"))
         near.fade.label:SetText("Title bar: "..(s.nearFade and "On mouseover" or "Always")); FT:SetSelected(near.fade,s.nearFade)
         near.rowsLabel:SetText("Players shown: "..s.nearRows)
@@ -1711,9 +1845,21 @@ function E:RefreshMarks()
     for key in pairs(self:Marks()) do pk[#pk+1]=key end
     table.sort(pk,function(a,b) return (self:Marks()[a].seen or self:Marks()[a].added or 0)>(self:Marks()[b].seen or self:Marks()[b].added or 0) end)
     for _,key in ipairs(pk) do keys[#keys+1]=key; src[#keys]=self:Marks()[key] end
+    local own=#keys
+    -- Shared with you by guildies and friends: their own section, in purple.
+    local share=FT.EnemyShare
+    local sharedList=share and s.shared and share:Entries() or {}
+    for _,e in ipairs(sharedList) do keys[#keys+1]=e.key; src[#keys]={sharedBy=true,m=e.m} end
+    page.share.label:SetText("Share my marks: "..(self:SharedWith() and (self:SharedWith():gsub("^your ",""):gsub("^%l",string.upper)) or "Off")); FT:SetSelected(page.share,self:SharedWith()~=nil)
+    page.others.label:SetText("Marks from guild and friends: "..(s.shared and "On" or "Off")); FT:SetSelected(page.others,s.shared)
     local w=page.content:GetWidth()
+    local head=page.sharedHead
+    head:SetShown(#sharedList>0)
+    head:SetText("|cffbd8cffShared with you|r  |cff8a7f6a· marked by your guild and friends, kept 30 days|r")
+    local y=0
     for i,key in ipairs(keys) do
         local m=src[i]
+        if i==own+1 then head:ClearAllPoints(); head:SetPoint("TOPLEFT",4,-y-8); y=y+28 end
         local r=page.rows[i]
         if not r then
             r=CreateFrame("Frame",nil,page.content); r:SetSize(w,ROW-4); page.rows[i]=r
@@ -1726,13 +1872,28 @@ function E:RefreshMarks()
             r.note=FT:QuietButton(r,"Reason",96,28,"INV_Misc_Note_01"); r.note:SetPoint("RIGHT",r.remove,"LEFT",-6,0)
             FT:Tooltip(r.note,"Reason","A few words, shown on the alert and their tooltip.")
         end
-        r:ClearAllPoints(); r:SetPoint("TOPLEFT",0,-(i-1)*ROW)
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT",0,-y); y=y+ROW
         local B=FT.Bags
         local reason=m.note and ("  |cffff8c73"..m.note.."|r") or "  |cff6f6656(no reason)|r"
-        if m.isGuild then
+        r.note:SetShown(not m.sharedBy)
+        if r.stripe then r.stripe:SetShown(m.sharedBy==true) end
+        if m.sharedBy then
+            local sm=m.m
+            if not r.stripe then r.stripe=r:CreateTexture(nil,"BACKGROUND"); r.stripe:SetPoint("TOPLEFT",0,0); r.stripe:SetPoint("BOTTOMLEFT",0,0); r.stripe:SetWidth(3); r.stripe:SetColorTexture(.74,.47,1,.9) end
+            r.stripe:Show()
+            r.icon:SetTexture(self:ClassIcon(sm.class))
+            local cr,cg,cb=self:ClassColor(sm.class)
+            r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(sm))..(sm.note and ("  |cffcfa8ff"..sm.note.."|r") or ""))
+            local d=self:Describe(sm)
+            r.meta:SetText((d~="" and (d.." · ") or "").."|cffbd8cffby "..(sm.by or "?").." ("..(sm.via=="friend" and "friend" or "guild")..")|r · "..(sm.seen and ("seen "..(B and B:Ago(sm.seen) or "?")) or "not seen yet"))
+            r.remove.label:SetText("Hide")
+            r.remove:SetScript("OnClick",function() share:Hide(key) end)
+            FT:Tooltip(r.remove,"Hide","No alert for this player from this shared mark. It stays hidden if it is shared again.")
+        elseif m.isGuild then
             r.icon:SetTexture("Interface\\Icons\\INV_Shirt_GuildTabard_01")
             r.name:SetText("|cffffd100<"..(m.name or "?")..">|r"..reason)
             r.meta:SetText("Guild · every member is marked"..(m.seen and (" · seen "..(B and B:Ago(m.seen) or "?")) or ""))
+            r.remove.label:SetText("Remove"); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild.")
             r.remove:SetScript("OnClick",function() self:UnmarkGuild(key) end)
             r.note:SetScript("OnClick",function() self:AskGuildReason(key) end)
         else
@@ -1740,21 +1901,22 @@ function E:RefreshMarks()
             local cr,cg,cb=self:ClassColor(m.class)
             r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(m))..reason)
             local d=self:Describe(m)..(m.guild and ("  <"..m.guild..">") or ""); r.meta:SetText((d~="" and (d.." · ") or "")..(m.seen and ("seen "..(B and B:Ago(m.seen) or "?")) or "not seen yet"))
+            r.remove.label:SetText("Remove"); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild."..(self:SharedWith() and " Also taken back from "..self:SharedWith().."." or ""))
             r.remove:SetScript("OnClick",function() self:Unmark(key) end)
             r.note:SetScript("OnClick",function() self:AskReason(key) end)
         end
         r:Show()
     end
     for i=#keys+1,#page.rows do page.rows[i]:Hide() end
-    page.content:SetHeight(math.max(1,#keys*ROW))
+    page.content:SetHeight(math.max(1,y))
     page.none:SetShown(#keys==0)
     if FT.RefreshDock and page.frame:IsShown() then FT:RefreshDock(page.frame) end
 end
 function markPage:Open()
     if not self.frame then
         local w=width("EnemyMarks")
-        local frame=FT:Window("ForeverToolsEnemyMarks","Marked players",w,520); self.frame=frame
-        FT:PageInfo(frame,"Marked players","Players you want to know about. When one shows up you get a red alert, on all your characters.\n\nMark: target them and click Mark my target, write their name (Mark by name), right-click their portrait or their row in the enemy list, or /ft mark.\n\nGuild kill-list: mark a guild (your target's, by name or from a right-click menu) and every member counts as marked.")
+        local frame=FT:Window("ForeverToolsEnemyMarks","Marked players",w,560); self.frame=frame
+        FT:PageInfo(frame,"Marked players","Players you want to know about. When one shows up you get a red alert, on all your characters.\n\nMark: target them and click Mark my target, write their name (Mark by name), right-click their portrait or their row in the enemy list, or /ft mark.\n\nGuild kill-list: mark a guild (your target's, by name or from a right-click menu) and every member counts as marked.\n\nShare my marks: players you mark (with your reason and your name) go to the ForeverTools users in your guild and on your friends list. They get a purple alert when they see them. Marks they share come to you the same way, in their own section below. Only addon messages: nothing goes into anyone's own marks or lists.")
         self.alerts=FT:AccentButton(frame,"",w-48,32,"Ability_Hunter_SniperShot"); self.alerts:SetPoint("TOPLEFT",24,-66)
         self.alerts:SetScript("OnClick",function() local s=E:Settings(); s.marks=not s.marks; E:Apply() end)
         FT:Tooltip(self.alerts,"Marked player alerts","Red alert when a player you marked shows up.")
@@ -1775,18 +1937,147 @@ function markPage:Open()
         local guildName=FT:QuietButton(frame,"Mark guild by name",half,32,"INV_BannerPVP_01"); guildName:SetPoint("LEFT",byName,"RIGHT",6,0)
         guildName:SetScript("OnClick",function() E:AskMarkGuildName() end)
         FT:Tooltip(guildName,"Mark guild by name","Write a guild's name: every member shows as marked.")
-        self.buttonsTop={mark,guild,byName,guildName}
+        -- Sharing with guild and friends (EnemyShare.lua).
+        self.share=FT:QuietButton(frame,"",half,32,"INV_Letter_15"); self.share:SetPoint("TOPLEFT",24,-218)
+        FT:MakeMultiChoice(self.share,{{"guild","Guild","ForeverTools users in your guild get your marks."},{"friends","Friends","ForeverTools users on your friends list (online) get your marks."}},
+            function(v) local s=E:Settings(); return v=="guild" and s.shareGuild or v=="friends" and s.shareFriends end,
+            function(v)
+                local s=E:Settings()
+                if v=="guild" then s.shareGuild=not s.shareGuild else s.shareFriends=not s.shareFriends end
+                if s.shareGuild or s.shareFriends then
+                    s.marks=true
+                    -- Send what you have marked so far.
+                    for key in pairs(E:Marks()) do FT.EnemyShare:Changed(key) end
+                end
+                E:Apply()
+            end)
+        FT:Tooltip(self.share,"Share my marks","Send the players you mark, your reason and your name to the ForeverTools users in your guild and/or on your friends list. They get a purple alert when they see them.\n\nRemoving a mark takes it back from them too.")
+        self.others=FT:QuietButton(frame,"",half,32,"Spell_Shadow_ShadowWordPain"); self.others:SetPoint("LEFT",self.share,"RIGHT",6,0)
+        self.others:SetScript("OnClick",function()
+            local s=E:Settings(); s.shared=not s.shared
+            if s.shared then s.marks=true; FT.EnemyShare.syncAt=nil; FT.EnemyShare:RequestSync() end
+            E:Apply()
+        end)
+        FT:Tooltip(self.others,"Marks from guild and friends","A purple alert when you see a player a guildie or friend marked, with their name and reason. Needs Marked player alerts on (the same alert spot, size and sound).")
+        self.buttonsTop={mark,guild,byName,guildName,self.share,self.others}
         local scroll=CreateFrame("ScrollFrame","ForeverToolsEnemyMarksScroll",frame,"UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT",24,-224); scroll:SetPoint("BOTTOMRIGHT",-40,20)
+        scroll:SetPoint("TOPLEFT",24,-262); scroll:SetPoint("BOTTOMRIGHT",-40,20)
         self.content=CreateFrame("Frame",nil,scroll); self.content:SetSize(w-72,1); scroll:SetScrollChild(self.content)
         FT:AutoHideScrollBar(scroll)
         self.rows={}
-        self.none=FT:Label(frame,"No marked players or guilds yet.",12); self.none:SetPoint("TOPLEFT",24,-230); self.none:SetTextColor(.66,.59,.48)
+        self.none=FT:Label(frame,"No marked players or guilds yet.",12); self.none:SetPoint("TOPLEFT",24,-268); self.none:SetTextColor(.66,.59,.48)
+        self.sharedHead=FT:Label(self.content,"",12); self.sharedHead:Hide()
     end
     E:Refresh(); self.frame:Show()
 end
 function markPage:Refresh() E:Refresh() end
 FT:RegisterModule("EnemyMarks",markPage)
+-- PvP stats (1.12.1): wins and losses against enemy players, from the kill
+-- and death tracker. Totals, per class and per player.
+local statsPage={}
+E.statsPage=statsPage
+local SORTS={{"fights","Most fights","Players you fought most first."},{"kills","Most kills","Players you killed most first."},{"deaths","Most deaths","Players who killed you most first."},{"recent","Last fought","The latest fights first."}}
+local STAT_ROW=36
+function E:StatsList()
+    local list={}
+    for key,r in pairs(self:KD()) do if type(r)=="table" and r.name and ((r.k or 0)+(r.d or 0))>0 then r.key=key; list[#list+1]=r end end
+    local by=self:Settings().statsSort or "fights"
+    local function f(r) return (r.k or 0)+(r.d or 0) end
+    table.sort(list,function(a,b)
+        local x,y
+        if by=="kills" then x,y=a.k or 0,b.k or 0 elseif by=="deaths" then x,y=a.d or 0,b.d or 0 elseif by=="recent" then x,y=a.last or 0,b.last or 0 else x,y=f(a),f(b) end
+        if x~=y then return x>y end
+        return (a.last or 0)>(b.last or 0)
+    end)
+    return list
+end
+function E:ForgetStats(key) self:KD()[key]=nil; self:RefreshStats() end
+function E:RefreshStats()
+    local page=self.statsPage
+    if not page or not page.frame then return end
+    local s=self:Settings()
+    page.toggle.label:SetText("Kill and death tracker: "..(s.kd and "On" or "Off")); FT:SetSelected(page.toggle,s.kd)
+    local sortName="Most fights"; for _,c in ipairs(SORTS) do if c[1]==(s.statsSort or "fights") then sortName=c[2] end end
+    page.sort.label:SetText("Order: "..sortName)
+    local k,d=self:KDTotals()
+    local n=#self:StatsList()
+    local fights=k+d
+    page.total:SetText(string.format("|cff7cff7cKills %d|r  ·  |cffff6a5aDeaths %d|r  ·  %d fights  ·  %d players%s",k,d,fights,n,fights>0 and string.format("  ·  |cffffd100%d%% won|r",math.floor(k/fights*100+.5)) or ""))
+    -- Per class: kills-deaths under each class icon.
+    local per={}
+    for _,r in pairs(self:KD()) do if type(r)=="table" and r.class then local c=per[r.class] or {0,0}; c[1]=c[1]+(r.k or 0); c[2]=c[2]+(r.d or 0); per[r.class]=c end end
+    for _,cell in ipairs(page.classes) do
+        local c=per[cell.class]
+        cell.text:SetText(c and ("|cff7cff7c"..c[1].."|r-|cffff6a5a"..c[2].."|r") or "|cff6f6656-|r")
+        cell.icon:SetAlpha(c and 1 or .35)
+    end
+    local list=self:StatsList()
+    local w=page.content:GetWidth()
+    local B=FT.Bags
+    for i,r in ipairs(list) do
+        local row=page.rows[i]
+        if not row then
+            row=CreateFrame("Frame",nil,page.content); row:SetSize(w,STAT_ROW-4); page.rows[i]=row
+            row.icon=row:CreateTexture(nil,"ARTWORK"); row.icon:SetSize(24,24); row.icon:SetPoint("LEFT",4,0); FT:RoundIcon(row.icon)
+            row.name=FT:Label(row,"",13); row.name:SetPoint("LEFT",36,0); row.name:SetWidth(w-330); row.name:SetJustifyH("LEFT")
+            if row.name.SetWordWrap then row.name:SetWordWrap(false) end
+            row.score=FT:Label(row,"",13); row.score:SetPoint("LEFT",w-290,0); row.score:SetWidth(110); row.score:SetJustifyH("LEFT")
+            row.last=FT:Label(row,"",11); row.last:SetPoint("LEFT",w-176,0); row.last:SetWidth(80); row.last:SetJustifyH("LEFT"); row.last:SetTextColor(.72,.66,.55)
+            row.forget=FT:QuietButton(row,"Forget",88,26,"delete"); row.forget:SetPoint("RIGHT",-2,0)
+            FT:Tooltip(row.forget,"Forget","Remove this player's kills and deaths.")
+        end
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT",0,-(i-1)*STAT_ROW)
+        row.icon:SetTexture(self:ClassIcon(r.class))
+        local cr,cg,cb=self:ClassColor(r.class)
+        row.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(r)))
+        row.score:SetText("|cff7cff7c"..(r.k or 0).."|r - |cffff6a5a"..(r.d or 0).."|r")
+        row.last:SetText(r.last and (B and B.Ago and B:Ago(r.last) or "") or "")
+        local key=r.key
+        row.forget:SetScript("OnClick",function() self:ForgetStats(key) end)
+        row:Show()
+    end
+    for i=#list+1,#page.rows do page.rows[i]:Hide() end
+    page.content:SetHeight(math.max(1,#list*STAT_ROW))
+    page.none:SetShown(#list==0)
+    page.none:SetText(s.kd and "No fights counted yet." or "Turn on the tracker to count your fights.")
+end
+function statsPage:Open()
+    if not self.frame then
+        local w=width("EnemyStats")
+        local frame=FT:Window("ForeverToolsEnemyStats","PvP stats",w,600); self.frame=frame
+        FT:PageInfo(frame,"PvP stats","Your wins and losses against enemy players, on all your characters: a kill is a player you or your group killed, a death is the enemy player who killed you.\n\nThe game gives addons no combat log, so a kill counts when the game says your group killed them, and a death is read from the game's death recap.")
+        self.toggle=FT:AccentButton(frame,"",w-48,32,"Ability_DualWield"); self.toggle:SetPoint("TOPLEFT",24,-62)
+        self.toggle:SetScript("OnClick",function() local s=E:Settings(); s.kd=not s.kd; E:Apply(); E:RefreshStats() end)
+        FT:Tooltip(self.toggle,"Kill and death tracker","Count your wins and losses against each enemy player.")
+        self.total=FT:Label(frame,"",14); self.total:SetPoint("TOPLEFT",24,-110); self.total:SetWidth(w-48); self.total:SetJustifyH("LEFT")
+        self.classes={}
+        local cw=(w-48)/9
+        for i,class in ipairs({"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}) do
+            local cell={class=class}
+            cell.icon=frame:CreateTexture(nil,"ARTWORK"); cell.icon:SetSize(24,24); cell.icon:SetPoint("TOPLEFT",24+(i-1)*cw+(cw-24)/2,-138)
+            cell.icon:SetTexture(E:ClassIcon(class)); FT:RoundIcon(cell.icon)
+            cell.text=FT:Label(frame,"",11); cell.text:SetPoint("TOP",cell.icon,"BOTTOM",0,-3)
+            self.classes[i]=cell
+        end
+        self.sort=FT:QuietButton(frame,"",(w-54)/2,30,"INV_Misc_Note_02"); self.sort:SetPoint("TOPLEFT",24,-190)
+        FT:MakeChoice(self.sort,SORTS,function() return E:Settings().statsSort or "fights" end,function(v) E:Settings().statsSort=v; E:RefreshStats() end)
+        FT:Tooltip(self.sort,"Order","How the list is sorted.")
+        local reset=FT:QuietButton(frame,"Forget all",(w-54)/2,30,"reset"); reset:SetPoint("LEFT",self.sort,"RIGHT",6,0)
+        reset:SetScript("OnClick",function() FT:Confirm("Forget every kill and death counted so far?",function() FT.db.enemyKD={}; E:RefreshStats() end) end)
+        FT:Tooltip(reset,"Forget all","Start counting from zero. Asks first.")
+        local scroll=CreateFrame("ScrollFrame","ForeverToolsEnemyStatsScroll",frame,"UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT",24,-230); scroll:SetPoint("BOTTOMRIGHT",-40,20)
+        self.content=CreateFrame("Frame",nil,scroll); self.content:SetSize(w-72,1); scroll:SetScrollChild(self.content)
+        FT:AutoHideScrollBar(scroll)
+        self.rows={}
+        self.none=FT:Label(frame,"",12); self.none:SetPoint("TOPLEFT",24,-236); self.none:SetTextColor(.66,.59,.48)
+        FT:Sections(frame,{{"Totals",self.total},{"Players",self.sort}})
+    end
+    E:RefreshStats(); self.frame:Show()
+end
+function statsPage:Refresh() E:RefreshStats() end
+function statsPage:Settings() return E:Settings() end
+FT:RegisterModule("EnemyStats",statsPage)
 -- Nearby enemies
 local nearPage={}
 E.nearPage=nearPage
@@ -1816,7 +2107,11 @@ function nearPage:Open()
         self.keep.onSelect=function(v) E:Settings().nearTime=v; E:UpdateStrip(); E:Refresh() end
         self.keep:SetScript("OnClick",function(owner) owner.value=E:Settings().nearTime; owner.menuWidth=w-48; FT:ShowChoices(owner) end)
         FT:Tooltip(self.keep,"Keep for","How long a player stays in the list.")
-        self.dock=FT:QuietButton(frame,"",w-48,32,"move"); self.dock:SetPoint("TOPLEFT",24,-142)
+        -- Kills-deaths against each player on the rows (the PvP stats tracker).
+        self.kd=FT:QuietButton(frame,"",w-48,32,"INV_Sword_27"); self.kd:SetPoint("TOPLEFT",24,-142)
+        self.kd:SetScript("OnClick",function() local s=E:Settings(); s.kd=not s.kd; E:Apply(); E:UpdateStrip() end)
+        FT:Tooltip(self.kd,"Kills and deaths","Count your kills and deaths against each player, and show them when you point at a name in the list. The same tracker as PvP stats.")
+        self.dock=FT:QuietButton(frame,"",w-48,32,"move"); self.dock:SetPoint("TOPLEFT",24,-180)
         self.dock.options=function()
             local out={}
             for _,v in ipairs(E.DOCKS) do out[#out+1]={value=v,label=dockLabels[v],tooltip=dockTips[v],icon="Interface\\Icons\\Ability_DualWield"} end
@@ -1825,30 +2120,30 @@ function nearPage:Open()
         self.dock.onSelect=function(v) E:SetDock(v); E:PreviewStrip() end
         self.dock:SetScript("OnClick",function(owner) owner.value=E:Settings().nearDock; owner.menuWidth=w-48; FT:ShowChoices(owner) end)
         FT:Tooltip(self.dock,"Anchor to","Which way the list grows. It never moves when you pick one.")
-        self.fade=FT:QuietButton(frame,"",w-48,32,"INV_Misc_Spyglass_02"); self.fade:SetPoint("TOPLEFT",24,-180)
+        self.fade=FT:QuietButton(frame,"",w-48,32,"INV_Misc_Spyglass_02"); self.fade:SetPoint("TOPLEFT",24,-218)
         FT:MakeChoice(self.fade,{{false,"Always","The title bar is always shown."},{true,"On mouseover","Invisible until you point at it or someone is near."}},function() return E:Settings().nearFade==true end,function(v) E:Settings().nearFade=v; E:UpdateStrip(); E:Refresh() end)
         FT:Tooltip(self.fade,"Title bar","When the title bar shows.")
-        self.empty=FT:QuietButton(frame,"",w-48,32,"INV_Misc_Note_04"); self.empty:SetPoint("TOPLEFT",24,-218)
+        self.empty=FT:QuietButton(frame,"",w-48,32,"INV_Misc_Note_04"); self.empty:SetPoint("TOPLEFT",24,-256)
         self.empty:SetScript("OnClick",function() local s=E:Settings(); s.nearShowEmpty=not s.nearShowEmpty; E:UpdateStrip(); E:Refresh() end)
         FT:Tooltip(self.empty,"Show when no one is near","Keep the empty list on screen.")
-        self.rowsLabel=FT:Label(frame,"",14); self.rowsLabel:SetPoint("TOPLEFT",24,-264)
-        self.rowsSlider=slider(frame,-262,function() end)
+        self.rowsLabel=FT:Label(frame,"",14); self.rowsLabel:SetPoint("TOPLEFT",24,-302)
+        self.rowsSlider=slider(frame,-300,function() end)
         self.rowsSlider:SetMinMaxValues(1,8); self.rowsSlider:SetValueStep(1)
         self.rowsSlider:SetScript("OnValueChanged",function(_,v)
             if self.settingRows then return end
             E:Settings().nearRows=math.floor(v+.5); E:PreviewStrip(); E:Refresh()
         end)
         FT:Tooltip(self.rowsSlider,"Players shown","Most players shown (1 to 8).")
-        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-298)
-        self.sizeSlider=slider(frame,-296,function(v) if self.settingSize then return end E:Settings().nearSize=v; E:PlaceStrip(); E:Refresh() end)
+        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-336)
+        self.sizeSlider=slider(frame,-334,function(v) if self.settingSize then return end E:Settings().nearSize=v; E:PlaceStrip(); E:Refresh() end)
         FT:Tooltip(self.sizeSlider,"Size","List size (70% to 150%).")
-        local reset=FT:QuietButton(frame,"Reset position",(w-60)/2,32,"reset"); reset:SetPoint("TOPLEFT",24,-332)
+        local reset=FT:QuietButton(frame,"Reset position",(w-60)/2,32,"reset"); reset:SetPoint("TOPLEFT",24,-370)
         local clear=FT:QuietButton(frame,"Clear the log",(w-60)/2,32,"delete"); clear:SetPoint("LEFT",reset,"RIGHT",12,0)
         clear:SetScript("OnClick",function() FT:Confirm("Forget every player in the log? Marks stay.",function() E:ClearLog() end) end)
         FT:Tooltip(clear,"Clear the log","Forget players you met before. Marks stay.")
         reset:SetScript("OnClick",function() E:ResetStrip() end)
         FT:Tooltip(reset,"Reset position","Put the list back in its starting place.")
-        self.plates=FT:Label(frame,"",12); self.plates:SetPoint("TOPLEFT",24,-376); self.plates:SetWidth(w-48); self.plates:SetTextColor(.66,.59,.48)
+        self.plates=FT:Label(frame,"",12); self.plates:SetPoint("TOPLEFT",24,-414); self.plates:SetWidth(w-48); self.plates:SetTextColor(.66,.59,.48)
         FT:Sections(frame,{{"List",self.keep},{"Look and position",self.dock}})
         if self.plates.SetWordWrap then self.plates:SetWordWrap(true) end
         self.preview=FT:TopPreview(frame,self.toggle,{get=function() return (E.stripPreviewOn or E.movingStrip) and true or false end,

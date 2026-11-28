@@ -121,7 +121,7 @@ function A:Check()
                 C_Timer.After(left+.05,function() self.holdTimer=nil; self:Check() end)
             end
         else
-            self.box:Hide()
+            FT:FadeOut(self.box,.5)
         end
     end
     -- Forget old names now and then (a city full of players).
@@ -147,8 +147,9 @@ function A:Box()
     f.who:SetShadowColor(0,0,0,1); f.who:SetShadowOffset(1,-1)
     if f.who.SetWordWrap then f.who:SetWordWrap(false) end
     f:SetMovable(true); f:RegisterForDrag("LeftButton"); FT:LockedMouse(f,true,"TargetAlert")
-    f:SetScript("OnDragStart",function() if self.moving and not InCombatLockdown() then f:StartMoving() end end)
+    f:SetScript("OnDragStart",function() if FT.AlertStack and FT.AlertStack:DragStart("targetAlert") then return end; if self.moving and not self:InStack() and not InCombatLockdown() then f:StartMoving() end end)
     f:SetScript("OnDragStop",function()
+        if FT.AlertStack and FT.AlertStack:DragStop("targetAlert") then return end
         f:StopMovingOrSizing()
         local x,y=f:GetCenter(); local s=self:Settings()
         if x and y then local scale=f:GetScale(); s.x,s.y=x*scale,y*scale end
@@ -174,8 +175,14 @@ function A:Paint()
     FT:Paint(f,s.background and {.05,.035,.02,.88} or {0,0,0,0},{r,g,b,s.background and .9 or 0})
     f.title:SetTextColor(r,g,b)
 end
+function A:InStack() return FT.AlertStack and FT.AlertStack:Holds("targetAlert") or false end
 function A:Position()
     local f=self:Box(); local s=self:Settings()
+    -- In the alert stack the stack places it (1.12.1).
+    if FT.AlertStack then
+        if FT.AlertStack:Place("targetAlert",f) then return end
+        FT.AlertStack:Release(f)
+    end
     f:SetScale(s.size); f:ClearAllPoints()
     if s.x and s.y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",s.x/s.size,s.y/s.size)
     else f:SetPoint("CENTER",UIParent,"CENTER",0,150) end
@@ -188,6 +195,7 @@ local function classColored(name,class)
 end
 function A:Show(order,classes)
     local f=self:Box(); local s=self:Settings()
+    FT:Unfade(f)
     local n=#order
     f.title:SetText(n==1 and "Targeted!" or ("Targeted by "..n.."!"))
     local width=f.title:GetStringWidth() or 0
@@ -201,15 +209,21 @@ function A:Show(order,classes)
     end
     f.title:ClearAllPoints()
     if s.names then f.title:SetPoint("TOPLEFT",f.icon,"TOPRIGHT",7,2) else f.title:SetPoint("LEFT",f.icon,"RIGHT",7,0) end
-    f:SetSize(math.ceil(width)+42,s.names and 38 or 30)
+    f.ftNaturalWidth=math.ceil(width)+42
+    f:SetSize(f.ftNaturalWidth,s.names and 38 or 30)
     f.icon:SetSize(s.names and 26 or 20,s.names and 26 or 20)
     self:Paint()
-    if not f:IsShown() then self:Position(); f:Show() end
+    if not f:IsShown() then self:Position(); f:Show()
+    elseif self:InStack() then FT.AlertStack:Layout() end
 end
 -- Preview: an example (and the box can be dragged while it shows).
 local SAMPLE_ORDER={"Valeria","Thorgrim"}
 local SAMPLE_CLASS={Valeria="PALADIN",Thorgrim="WARRIOR"}
 function A:SetPreview(on)
+    if FT.AlertStack and FT.AlertStack:Grouped("targetAlert",on,function(v) self:ShowPreview(v) end) then self:Refresh(); return end
+    self:ShowPreview(on)
+end
+function A:ShowPreview(on)
     self.preview=on and true or nil
     self.moving=self.preview
     local f=self:Box()
@@ -267,6 +281,9 @@ function A:Refresh()
     local colorName="Red"; for _,c in ipairs(COLOR_LIST) do if c[1]==s.color then colorName=c[2] end end
     self.colorButton.label:SetText("Color: "..colorName)
     self.backButton.label:SetText("Background: "..(s.background and "On" or "Off")); FT:SetSelected(self.backButton,s.background)
+    local inStack=self:InStack()
+    self.stackButton.label:SetText("In the alert stack: "..(inStack and "On" or "Off")); FT:SetSelected(self.stackButton,inStack)
+    self.sizeSlider:SetAlpha(inStack and .5 or 1); self.resetButton:SetAlpha(inStack and .5 or 1)
     self.sizeLabel:SetText(string.format("Size: %d%%",math.floor(s.size*100+.5)))
     self.settingSize=true; self.sizeSlider:SetValue(s.size); self.settingSize=false
     for _,b in ipairs(self.subs) do b:SetAlpha(s.enabled and 1 or .5) end
@@ -307,17 +324,19 @@ function A:Open()
         FT:MakeChoice(self.colorButton,COLOR_LIST,function() return self:Settings().color end,function(v) self:Change(function(s) s.color=v end) end)
         self.backButton=row("","Spell_Shadow_Twilight","Background","A dark box behind the text. Off: only the text and icon.")
         self.backButton:SetScript("OnClick",function() self:Change(function(s) s.background=not s.background end) end)
+        self.stackButton=row("","Spell_ChargePositive","In the alert stack","On: it shows with ForeverTools' other alerts in one place (On-screen info > Alert stack), at the stack's size. Off: a box of its own that you move yourself.")
+        self.stackButton:SetScript("OnClick",function() FT.AlertStack:SetMember("targetAlert",not self:InStack()); self:Position(); self:Refresh() end)
         self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,y-6)
         self.sizeSlider=CreateFrame("Slider",nil,frame,"OptionsSliderTemplate"); self.sizeSlider:SetSize(320,18); self.sizeSlider:SetPoint("TOPLEFT",196,y-4)
         self.sizeSlider:SetMinMaxValues(.6,2); self.sizeSlider:SetValueStep(.05); self.sizeSlider:SetObeyStepOnDrag(true)
         self.sizeSlider:SetScript("OnValueChanged",function(_,v) if self.settingSize then return end local s=self:Settings(); s.size=math.floor(v*20+.5)/20; if not s.enabled then s.enabled=true; self:Apply() end; self:Position(); self:Refresh() end)
         FT:Tooltip(self.sizeSlider,"Size","Box size (60% to 200%).")
         y=y-40
-        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,y)
+        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,y); self.resetButton=reset
         reset:SetScript("OnClick",function() self:ResetPosition(); self:Refresh() end)
         FT:Tooltip(reset,"Reset position","Back above the middle of the screen.")
         self.subs={self.whereButton,self.againButton,self.soundButton,self.flashButton,self.namesButton,self.colorButton,self.backButton}
-        FT:Sections(frame,{{"When",self.whereButton},{"Look",self.namesButton},{"Position",reset}})
+        FT:Sections(frame,{{"When",self.whereButton},{"Look",self.namesButton},{"Position",self.stackButton}})
         local need=FT.ContentHeight and FT:ContentHeight(frame)
         if need and need>frame:GetHeight() then frame:SetHeight(math.ceil(need)) end
         frame:HookScript("OnHide",function() if self.preview then self:SetPreview(false) end end)
@@ -325,6 +344,12 @@ function A:Open()
     self:Refresh(); self.frame:Show()
 end
 FT:RegisterModule("TargetAlert",A)
+if FT.AlertStack then FT.AlertStack:Register({key="targetAlert",label="Targeted alert",order=20,icon="Ability_Hunter_SniperShot",
+    frame=function() return A:Box() end, moved=function() return A:Settings().x~=nil end,
+    used=function() return A:Settings().enabled==true end,
+    preview=function(on) A:ShowPreview(on) end,
+    left=function() A:Position() end})
+end
 A.events=CreateFrame("Frame")
 A.events:RegisterEvent("PLAYER_LOGIN")
 A.events:SetScript("OnEvent",function(_,event,unit)

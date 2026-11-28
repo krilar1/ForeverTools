@@ -373,7 +373,41 @@ FT:RegisterModule("MapPins",P)
 local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("ADDON_LOADED")
+-- Another addon's stray map pins (1.12.1): RXPGuides' vendor pins (Mu'uta
+-- and others) are made on UIParent and handed to HereBeDragons for the
+-- world map. When the map closes, or they are added again while it is
+-- closed, some stay shown on UIParent: an icon in the middle of the screen
+-- until the map opens again. Only those icons are hidden (never on the map),
+-- and only once the map is closed. Their own code is left alone.
+P.strays=setmetatable({},{__mode="k"})
+function P.HideStrays()
+    if WorldMapFrame and WorldMapFrame:IsShown() then return end
+    for icon in pairs(P.strays) do
+        local ok,parent=pcall(icon.GetParent,icon)
+        if ok and parent==UIParent and icon:IsShown() then icon:Hide() end
+    end
+end
+function P:WatchStrays()
+    if self.strayHooked or not (LibStub and LibStub.IterateLibraries and hooksecurefunc and WorldMapFrame) then return end
+    local found=false
+    for name,lib in LibStub:IterateLibraries() do
+        if type(name)=="string" and name:match("^HereBeDragons.*Pins") and type(lib)=="table" and type(lib.AddWorldMapIconMap)=="function" then
+            found=true
+            hooksecurefunc(lib,"AddWorldMapIconMap",function(_,_,icon)
+                -- RXPGuides' vendor pins carry their NPC in __data.
+                if type(icon)=="table" and rawget(icon,"__data")~=nil and icon.GetParent then
+                    P.strays[icon]=true
+                    if not WorldMapFrame:IsShown() then FT:Coalesce("mapStrays",P.HideStrays,0) end
+                end
+            end)
+        end
+    end
+    if not found then return end
+    self.strayHooked=true
+    WorldMapFrame:HookScript("OnHide",function() FT:Coalesce("mapStrays",P.HideStrays,0) end)
+end
 events:SetScript("OnEvent",function(_,event,name)
     if not FT.dbReady then return end
     if event=="PLAYER_LOGIN" or name=="Blizzard_WorldMap" then P:Apply() end
+    if event=="PLAYER_LOGIN" then P:WatchStrays() end
 end)

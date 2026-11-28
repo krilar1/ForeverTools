@@ -116,6 +116,30 @@ function Cures:Carried()
     for _,list in pairs(out) do table.sort(list,function(a,b) if a.score~=b.score then return a.score>b.score end return a.id>b.id end) end
     return out
 end
+-- Poison and disease on you right now: poison,disease (nil when the game
+-- hides an aura's type).
+function Cures:OnMe()
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+    local poison,disease,unknown=false,false,false
+    for i=1,40 do
+        local ok,aura=pcall(C_UnitAuras.GetAuraDataByIndex,"player",i,"HARMFUL")
+        if not ok or not aura then break end
+        local kind=aura.dispelName
+        if not plain(kind) then unknown=true
+        elseif kind=="Poison" then poison=true elseif kind=="Disease" then disease=true end
+    end
+    if unknown and not (poison and not disease) then return end
+    return poison,disease
+end
+-- The combined macro's poultice line: a poultice is used up even with no
+-- disease to cure (1.12.1: it went off instead of the anti-venom while you
+-- only had a poison). So it's left out while you have a poison and no
+-- disease; otherwise kept (for a friend's disease, or yours).
+function Cures:WantPoultice()
+    local poison,disease=self:OnMe()
+    if poison==nil then return true end
+    return disease or not poison
+end
 -- The macro text for one kind: the best item you carry (one /use line, so
 -- two cures never go off at once). None carried: the standard items by ID.
 function Cures:Body(kindKey)
@@ -125,9 +149,10 @@ function Cures:Body(kindKey)
     local lines
     if kind.combo then
         lines={"#showtooltip"}
+        local poultice=self:WantPoultice(); self.wantPoultice=poultice
         for _,part in ipairs(kind.combo) do
             local best=carried[part][1]
-            if best then lines[#lines+1]="/use "..TARGET.." item:"..best.id end
+            if best and (part~="disease" or poultice) then lines[#lines+1]="/use "..TARGET.." item:"..best.id end
         end
         if #lines==1 then lines=nil end
     else
@@ -166,8 +191,12 @@ function Cures:Update()
     self.pending=nil
     local changed=0
     local ours=function(body) return self:Ours(body) end
+    self.haveBoth=false
     for _,kind in ipairs(KINDS) do
-        if #FT:FollowedMacros(kind.name,ours)>0 then changed=changed+FT:UpdateFollowed(kind.name,ours,self:Body(kind.key)) end
+        if #FT:FollowedMacros(kind.name,ours)>0 then
+            if kind.combo then self.haveBoth=true end
+            changed=changed+FT:UpdateFollowed(kind.name,ours,self:Body(kind.key))
+        end
     end
     return changed
 end
@@ -248,8 +277,16 @@ end
 FT:RegisterModule("Cures",Cures)
 local events=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABLED","GET_ITEM_INFO_RECEIVED"}) do events:RegisterEvent(event) end
+if events.RegisterUnitEvent then events:RegisterUnitEvent("UNIT_AURA","player") end
 events:SetScript("OnEvent",function(_,event)
     if not FT.dbReady then return end
+    if event=="UNIT_AURA" then
+        -- Only for the combined macro, and only when its poultice line should change.
+        if not Cures.haveBoth or InCombatLockdown() then return end
+        if Cures:WantPoultice()==Cures.wantPoultice then return end
+        FT:Coalesce("cureMacros",function() Cures:Update() end,.2)
+        return
+    end
     if event=="PLAYER_REGEN_ENABLED" and not Cures.pending then return end
     FT:Coalesce("cureMacros",function() Cures:Update(); Cures:Ask() end,.5)
 end)

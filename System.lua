@@ -236,9 +236,11 @@ function System:CheckCombatLog()
     end
     self:Refresh()
 end
--- LayerSwap (another addon) turns its hosting on at every login. On a real
--- login (not a /reload) we switch it off through its own command, /ls off,
--- a few seconds after it has done that. Nothing else of it is touched.
+-- LayerSwap (another addon) turns its hosting on at every login, and since
+-- its 1.14.62 also for 4 minutes after every swap. With "Keep LayerSwap
+-- hosting off" on we switch it off through its own Host switch (or /ls off)
+-- whenever it is on: a look at one saved value every 3 seconds. Nothing
+-- else of it is touched.
 function System:HasLayerSwap()
     local loaded=C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("LayerSwap")
     return loaded==true and type(SlashCmdList)=="table" and type(SlashCmdList.LAYERSWAP)=="function"
@@ -259,8 +261,18 @@ do
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     f:SetScript("OnEvent",function(owner,_,isLogin)
         owner:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        if isLogin~=true then return end
-        C_Timer.After(5,function() if FT.dbReady then System:LayerSwapLogin() end end)
+        C_Timer.After(5,function()
+            if not FT.dbReady or not System:HasLayerSwap() then return end
+            System:LayerSwapLogin()
+            -- After a swap it turns itself on again: keep it off.
+            if C_Timer.NewTicker then
+                C_Timer.NewTicker(3,function()
+                    if not FT.dbReady or not System:Settings().layerSwapOff or InCombatLockdown() then return end
+                    local db=rawget(_G,"LayerSwapDB")
+                    if type(db)=="table" and db.hosting==true then System:LayerSwapLogin() end
+                end)
+            end
+        end)
     end)
 end
 -- Error messages (On-screen info > Error messages). With the switch on, the
@@ -372,7 +384,7 @@ local pages={
         {"combatLogNow","Log now","INV_Misc_Note_02","Start or stop the combat log right now, anywhere. The same as typing /combatlog."},
     }},
     {key="SystemAddons",title="Other addons",hint="Small fixes for other addons you use.",items={
-        {"layerSwapOff","Stop LayerSwap hosting when I log in","INV_Misc_GroupLooking","LayerSwap turns its hosting on every time you log in. With this on, ForeverTools turns it off right after you log in (the same as typing /ls off). Turn hosting on again in LayerSwap whenever you like: it stays on until you log out. A /reload changes nothing."},
+        {"layerSwapOff","Keep LayerSwap hosting off","INV_Misc_GroupLooking","LayerSwap turns its hosting on when you log in and for a few minutes after every layer swap. With this on, ForeverTools turns it off again each time (the same as its own Host switch). Swapping layers still works.\n\nWant to host? Turn this off first."},
     }},
     {key="SystemBuffTimes",title="Buff times",hint="How the time left on your buffs is shown.",items={
         {"buffMinutes","Show minutes on my buffs","INV_Misc_PocketWatch_01","Past an hour the game rounds your buffs to hours (2 h). With this on they show hours and minutes (2h 23m), like the Well Rested buff from a sleeping bag. Under an hour the game's own time stays."},
@@ -1241,6 +1253,8 @@ function System:TooltipLayout(tip)
         else tip:AddLine(row.text,unpack(row.color)) end
     end
     tip.ftPlayerLayout=true
+    local first=_G[prefix.."TextLeft1"] and _G[prefix.."TextLeft1"]:GetText()
+    tip.ftNameText=usable(first) and first or nil
 end
 function System:ClearTargetPlayerDisplay(tip)
     if tip.ftTargetAlphaLine then tip.ftTargetAlphaLine:SetAlpha(1);tip.ftTargetAlphaLine=nil end
@@ -1294,6 +1308,28 @@ function System:RaiseTargetLine(tip)
     end
     local line=left(footer); line:SetText(text); line:SetTextColor(r,g,b)
     tip.ftTargetLine=footer
+end
+-- Forget what our layout did to a tooltip. The game rebuilds a unit tooltip
+-- while it is shown (a nearby player's target or health changes) without
+-- always clearing it first; our old line numbers then pointed at its new
+-- lines (the level line became "Target:", the guild moved off the name).
+function System:ResetTip(tip)
+    self:ClearTargetPlayerDisplay(tip)
+    tip.ftTargetLine=nil;tip.ftTargetedLine=nil;tip.ftTargetText=nil;tip.ftNameText=nil;tip.ftNameLine=nil;tip.ftDetailsLine=nil;tip.ftPlayerLayout=nil;tip.ftRank=nil
+    if tip.ftRankText then tip.ftRankText:Hide() end
+    tip.ftGuildOnName=nil;tip.ftBuffSource=nil;tip.ftAddonHelp=nil;tip.ftSpellID=nil
+end
+-- Our name or target line no longer says what we wrote: the game rebuilt
+-- the lines.
+function System:TipRebuilt(tip)
+    local prefix=tip:GetName() or "GameTooltip"
+    local function changed(index,want)
+        if not index or want==nil then return false end
+        local line=_G[prefix.."TextLeft"..index]
+        local text=line and line:GetText()
+        return usable(text) and text~=want
+    end
+    return changed(1,tip.ftPlayerLayout and tip.ftNameText) or changed(tip.ftTargetLine,tip.ftTargetText)
 end
 function System:TooltipTarget(tip)
     self:TooltipTargetLine(tip)
@@ -1506,6 +1542,7 @@ function System:TooltipTargetLine(tip)
         end
         FT.modules.Tooltip:ApplyTooltip(tip)
         self:TargetPlayerDisplay(tip,comparison)
+        self:RememberTargetText(tip)
         return
     end
     local text="None"
@@ -1522,6 +1559,12 @@ function System:TooltipTargetLine(tip)
     else tip:AddLine("Target: "..colored,1,.82,0); tip.ftTargetLine=tip.NumLines and tip:NumLines(); self:RaiseTargetLine(tip) end
     FT.modules.Tooltip:ApplyTooltip(tip)
     self:TargetPlayerDisplay(tip,comparison)
+    self:RememberTargetText(tip)
+end
+function System:RememberTargetText(tip)
+    local line=tip.ftTargetLine and _G[(tip:GetName() or "GameTooltip").."TextLeft"..tip.ftTargetLine]
+    local text=line and line:GetText()
+    tip.ftTargetText=usable(text) and text or nil
 end
 FT:RegisterModule("System",System)
 local events=CreateFrame("Frame"); events:RegisterEvent("PLAYER_LOGIN")
@@ -1529,7 +1572,7 @@ events:SetScript("OnEvent",function()
     System:Apply()
     if not GameTooltip or System.hooked then return end
     System.hooked=true
-    GameTooltip:HookScript("OnTooltipCleared",function(tip) System:ClearTargetPlayerDisplay(tip);tip.ftTargetLine=nil;tip.ftTargetedLine=nil;tip.ftNameLine=nil;tip.ftDetailsLine=nil;tip.ftPlayerLayout=nil;tip.ftRank=nil;if tip.ftRankText then tip.ftRankText:Hide() end;tip.ftGuildOnName=nil;tip.ftBuffSource=nil;tip.ftAddonHelp=nil;tip.ftSpellID=nil end)
+    GameTooltip:HookScript("OnTooltipCleared",function(tip) System:ResetTip(tip) end)
     local function showBuffSource(tip,unit,aura)
         if tip~=GameTooltip or tip.ftBuffSource or not aura then return end
         local caster=aura.sourceUnit
@@ -1606,7 +1649,8 @@ events:SetScript("OnEvent",function()
                 if usable(id) then System:SpellID(tip,id,"Spell",true) end
             end)
         end
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit,function(tip) if tip==GameTooltip then System:TooltipTarget(tip) end end)
+        -- Runs each time the game (re)builds a unit tooltip: start fresh.
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit,function(tip) if tip==GameTooltip then System:ResetTip(tip); System:TooltipTarget(tip) end end)
     elseif not GameTooltip.HasScript or GameTooltip:HasScript("OnTooltipSetUnit") then
         GameTooltip:HookScript("OnTooltipSetUnit",function(tip) System:TooltipTarget(tip) end)
     end
@@ -1626,7 +1670,10 @@ events:SetScript("OnEvent",function()
         elapsed=elapsed+dt
         if elapsed>.2 then
             elapsed=0
-            if not tip.ftAddonHelp and tip.IsShown and tip:IsShown() and displayedUnit(tip) then System:TooltipTarget(tip) end
+            if not tip.ftAddonHelp and tip.IsShown and tip:IsShown() and displayedUnit(tip) then
+                if System:TipRebuilt(tip) then System:ResetTip(tip) end
+                System:TooltipTarget(tip)
+            end
         end
     end)
 end)

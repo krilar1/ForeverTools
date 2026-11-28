@@ -48,6 +48,9 @@ local BY_SPELL={
 }
 local POISON_LOW=5
 local POISON_FAMILIES={"Instant Poison","Deadly Poison","Crippling Poison","Mind-numbing Poison","Wound Poison"}
+-- Each poison's own item icon, for when none is in your bags (1.12.1; it
+-- used to show Instant Poison's icon for all of them).
+local POISON_ICONS={["Instant Poison"]="Ability_Poisons",["Deadly Poison"]="Ability_Rogue_DualWeild",["Crippling Poison"]="INV_Potion_19",["Mind-numbing Poison"]="Spell_Nature_NullifyDisease",["Wound Poison"]="INV_Misc_Herb_16"}
 local function safe(v) return v~=nil and not (issecretvalue and issecretvalue(v)) end
 local function call(fn,...) if type(fn)~="function" then return nil end local ok,a,b,c,d,e,f=pcall(fn,...); if ok then return a,b,c,d,e,f end end
 local function text(v) if safe(v) and type(v)=="string" and v~="" then return v end end
@@ -63,6 +66,21 @@ function R:Low(key)
     local v=type(s.reagentLow)=="table" and tonumber(s.reagentLow[key])
     if v then return math.max(0,math.min(40,math.floor(v))) end
     return VENDOR[key] or 5
+end
+-- Tracking on/off per reagent (1.12.1): off = low amount 0 (never remind);
+-- the amount it had is kept for when it is turned back on.
+function R:Tracked(key) return self:Low(key)>0 end
+function R:SetTracked(key,on)
+    local s=FT.modules.BuffReminder:Settings()
+    if type(s.reagentLowPrev)~="table" then s.reagentLowPrev={} end
+    if on then
+        local prev=tonumber(s.reagentLowPrev[key])
+        self:SetLow(key,(prev and prev>0) and prev or (VENDOR[key] or 5))
+        s.reagentLowPrev[key]=nil
+    else
+        local cur=self:Low(key); if cur>0 then s.reagentLowPrev[key]=cur end
+        self:SetLow(key,0)
+    end
 end
 function R:SetLow(key,n)
     local s=FT.modules.BuffReminder:Settings()
@@ -174,14 +192,15 @@ function R:Poisons(bagNames)
     for name,e in pairs(bagNames) do
         for _,family in ipairs(POISON_FAMILIES) do
             if name==family or name:sub(1,#family+1)==family.." " then
-                used[family]=true; counts[family]=(counts[family] or 0)+e.count
+                -- Remember the item, so its icon shows also when you have none.
+                used[family]=e.id or (used[family]~=true and used[family]) or true; counts[family]=(counts[family] or 0)+e.count
                 counts[family.."#id"]=counts[family.."#id"] or e.id
             end
         end
     end
     local out={}
     for _,family in ipairs(POISON_FAMILIES) do
-        if used[family] then out[#out+1]={key=family,name=family,count=counts[family] or 0,id=counts[family.."#id"]} end
+        if used[family] then out[#out+1]={key=family,name=family,count=counts[family] or 0,id=counts[family.."#id"] or (type(used[family])=="number" and used[family]) or nil} end
     end
     return out
 end
@@ -199,7 +218,7 @@ function R:List(learned)
     local class=select(2,call(UnitClass,"player"))
     if class=="ROGUE" then
         for _,p in ipairs(self:Poisons(bagNames)) do
-            list[#list+1]={key=p.key,name=p.name,spell="Poisons",count=p.count,icon=p.id and itemIcon(p.id) or "Interface\\Icons\\Ability_Poisons",poison=true}
+            list[#list+1]={key=p.key,name=p.name,spell="Poisons",count=p.count,icon=p.id and itemIcon(p.id) or ("Interface\\Icons\\"..(POISON_ICONS[p.key] or "Ability_Poisons")),poison=true}
         end
     end
     table.sort(list,function(a,b) if (a.poison and 1 or 0)~=(b.poison and 1 or 0) then return not a.poison end; return a.name<b.name end)
@@ -231,12 +250,12 @@ function R:OpenAmounts()
     local Reminder=FT.modules.BuffReminder
     if not self.frame then
         local f=CreateFrame("Frame","ForeverToolsReagentAmounts",UIParent); self.frame=f
-        f:SetSize(420,200); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true); f:SetMovable(true); f:EnableMouse(true)
+        f:SetSize(476,200); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true); f:SetMovable(true); f:EnableMouse(true)
         f:RegisterForDrag("LeftButton"); f:SetScript("OnDragStart",f.StartMoving); f:SetScript("OnDragStop",f.StopMovingOrSizing)
         FT:Panel(f); FT:AddClose(f,nil,10)
         if FT.TitleBand then FT:TitleBand(f) end
         f.title=FT:Label(f,"Low amounts",18,true); f.title:SetPoint("TOPLEFT",22,-18); f.title:SetTextColor(1,.82,0)
-        f.none=FT:Label(f,"",13); f.none:SetPoint("TOPLEFT",22,-66); f.none:SetWidth(376); f.none:SetJustifyH("LEFT")
+        f.none=FT:Label(f,"",13); f.none:SetPoint("TOPLEFT",22,-66); f.none:SetWidth(432); f.none:SetJustifyH("LEFT")
         if f.none.SetWordWrap then f.none:SetWordWrap(true) end
         f.rows={}
         tinsert(UISpecialFrames,"ForeverToolsReagentAmounts")
@@ -260,17 +279,27 @@ function R:RefreshAmounts()
     for i,e in ipairs(list) do
         local r=f.rows[i]
         if not r then
-            r=CreateFrame("Frame",nil,f); r:SetSize(376,ROW-4); f.rows[i]=r
+            r=CreateFrame("Frame",nil,f); r:SetSize(432,ROW-4); f.rows[i]=r
             r.icon=r:CreateTexture(nil,"ARTWORK"); r.icon:SetSize(26,26); r.icon:SetPoint("LEFT"); FT:RoundIcon(r.icon)
             r.name=FT:Label(r,"",12); r.name:SetPoint("TOPLEFT",r.icon,"TOPRIGHT",8,-1); r.name:SetWidth(170); r.name:SetJustifyH("LEFT")
             r.have=FT:Label(r,"",11); r.have:SetPoint("TOPLEFT",r.name,"BOTTOMLEFT",0,-2); r.have:SetWidth(170); r.have:SetJustifyH("LEFT"); r.have:SetTextColor(.66,.59,.48)
             for _,l in ipairs({r.name,r.have}) do if l.SetWordWrap then l:SetWordWrap(false) end end
-            r.slider=CreateFrame("Slider",nil,r,"OptionsSliderTemplate"); r.slider:SetSize(110,16); r.slider:SetPoint("RIGHT",-60,0)
+            r.track=FT:QuietButton(r,"",50,26); r.track:SetPoint("RIGHT",0,0)
+            r.track:SetScript("OnClick",function()
+                if not r.key then return end
+                self:SetTracked(r.key,not self:Tracked(r.key)); self:RefreshAmounts()
+                FT:Coalesce("reagentLow",function() if Reminder.Refresh then Reminder:Refresh() end end,.3)
+            end)
+            FT:Tooltip(r.track,"Track","On: remind when you run low. Off: never remind about this one (its amount is kept for when you turn it back on).")
+            r.slider=CreateFrame("Slider",nil,r,"OptionsSliderTemplate"); r.slider:SetSize(110,16); r.slider:SetPoint("RIGHT",-116,0)
             r.slider:SetMinMaxValues(0,40); r.slider:SetValueStep(1); r.slider:SetObeyStepOnDrag(true)
-            r.value=FT:Label(r,"",12); r.value:SetPoint("RIGHT",0,0); r.value:SetWidth(52); r.value:SetJustifyH("RIGHT")
+            r.value=FT:Label(r,"",12); r.value:SetPoint("RIGHT",-56,0); r.value:SetWidth(52); r.value:SetJustifyH("RIGHT")
             r.slider:SetScript("OnValueChanged",function(sl,v)
                 if self.filling or not r.key then return end
                 self:SetLow(r.key,v); r.value:SetText(math.floor(v+.5)==0 and "Off" or ("< "..math.floor(v+.5)))
+                local on=math.floor(v+.5)>0
+                r.track.label:SetText(on and "On" or "Off"); FT:SetSelected(r.track,on)
+                for _,part in ipairs({r.icon,r.name,r.have}) do part:SetAlpha(on and 1 or .45) end
                 FT:Coalesce("reagentLow",function() if Reminder.Refresh then Reminder:Refresh() end end,.3)
             end)
             FT:Tooltip(r.slider,"Low amount","Remind when you have fewer than this. 0: never remind about this one.")
@@ -280,6 +309,8 @@ function R:RefreshAmounts()
         r.have:SetText("You have "..e.count.."  ·  "..e.spell)
         self.filling=true; local low=self:Low(e.key); r.slider:SetValue(low); self.filling=false
         r.value:SetText(low==0 and "Off" or ("< "..low))
+        r.track.label:SetText(low>0 and "On" or "Off"); FT:SetSelected(r.track,low>0)
+        for _,part in ipairs({r.icon,r.name,r.have}) do part:SetAlpha(low>0 and 1 or .45) end
         r:ClearAllPoints(); r:SetPoint("TOPLEFT",22,-y); r:Show(); y=y+ROW
     end
     f:SetHeight(y+16)
