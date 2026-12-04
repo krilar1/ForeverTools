@@ -36,13 +36,13 @@ I.SPELLS=SPELLS
 local DEFAULT_SAY="{spell} used on {target}"
 -- Which chat the interrupt is said in (1.12.1).
 local SAY_IN={
-    {"group","Group chat","Your group's chat: party, raid or battleground, whichever you are in."},
-    {"party","Party","Party chat only (instance chat in a group finder group). Nothing in a raid without a party."},
-    {"raid","Raid","Raid chat only. Nothing outside a raid."},
-    {"instance","Instance","Instance chat: group finder groups and battlegrounds."},
-    {"say","Say","/say: players near you. The game lets addons do this only inside dungeons, raids and battlegrounds."},
-    {"yell","Yell","/yell: players further away. Only inside dungeons, raids and battlegrounds, like Say."},
-    {"emote","Emote","/emote: shows as \"Krilar Kick used on ...\" to players near you, anywhere."},
+    {"group","Group chat","Your group's chat: party, raid or battleground, whichever you are in.","INV_Letter_15"},
+    {"party","Party","Party chat only (instance chat in a group finder group). Nothing in a raid without a party.","INV_Misc_GroupNeedMore"},
+    {"raid","Raid","Raid chat only. Nothing outside a raid.","Spell_Holy_PrayerOfFortitude"},
+    {"instance","Instance","Instance chat: group finder groups and battlegrounds.","INV_Misc_Key_14"},
+    {"say","Say","/say: players near you. The game lets addons do this only inside dungeons, raids and battlegrounds.","INV_Misc_Note_01"},
+    {"yell","Yell","/yell: players further away. Only inside dungeons, raids and battlegrounds, like Say.","Ability_Warrior_BattleShout"},
+    {"emote","Emote","/emote: shows as \"Krilar Kick used on ...\" to players near you, anywhere.","INV_Misc_Bell_01"},
 }
 local SAY_IN_NAME={}; for _,c in ipairs(SAY_IN) do SAY_IN_NAME[c[1]]=c[2] end
 local SHARED={["Flame Shock"]="Earth Shock",["Frost Shock"]="Earth Shock"}
@@ -192,7 +192,7 @@ end
 -- Your interrupt, said in chat when you are where you picked (alone, party,
 -- raid, battleground), in that group's chat; alone it is Say.
 -- Not where the game holds back addon chat (some boss fights and keys).
-local WHEN={{"solo","Alone","Say, so players nearby see it. The game lets addons do this only inside dungeons, raids and battlegrounds."},{"party","Party","Party chat (instance chat in a group finder group)."},{"raid","Raid","Raid chat."},{"bg","Battleground","Battleground chat."}}
+local WHEN={{"solo","Alone","Say, so players nearby see it. The game lets addons do this only inside dungeons, raids and battlegrounds.","INV_Misc_Head_Human_01"},{"party","Party","Party chat (instance chat in a group finder group).","INV_Misc_GroupNeedMore"},{"raid","Raid","Raid chat.","Spell_Holy_PrayerOfFortitude"},{"bg","Battleground","Battleground chat.","INV_BannerPVP_02"}}
 function I:Situation()
     local ok,inside,kind=pcall(IsInInstance)
     if ok and inside and (kind=="pvp" or kind=="arena") then return "bg" end
@@ -231,7 +231,7 @@ end
 -- The When list: the places, then "only when it stops a cast".
 local WHEN_LIST={}
 for _,w in ipairs(WHEN) do WHEN_LIST[#WHEN_LIST+1]=w end
-WHEN_LIST[#WHEN_LIST+1]={"hit","Only when it stops a cast","Say it only when your interrupt really cut off an enemy's cast, not when it missed or there was nothing to stop."}
+WHEN_LIST[#WHEN_LIST+1]={"hit","Only when it stops a cast","Say it only when your interrupt really cut off an enemy's cast, not when it missed or there was nothing to stop.","Ability_Kick"}
 -- Words you can put in the message (shown on the page and in the box).
 I.SAY_WORDS="{spell} your interrupt · {target} who you kicked · {kicked} the spell you stopped"
 function I:SayText(spell,target,kicked)
@@ -383,6 +383,8 @@ function I:Announce()
     if not self:InGroup() or busy() or not C_ChatInfo or not C_ChatInfo.SendAddonMessage then return end
     if self.announced and now()-self.announced<20 then return end
     self.announced=now()
+    -- "I have the bar", also with no interrupt (older copies ignore it).
+    self:Send("H|bar|1")
     for spell,cd in pairs(self.own or self:Own()) do self:Send("K|"..spell.."|"..cd) end
 end
 function I:Channel()
@@ -545,6 +547,13 @@ function I:Message(text,sender)
     local who=Ambiguate and Ambiguate(sender,"short") or sender
     if who==(UnitName and UnitName("player")) then return end
     local kind,spell,cd=text:match("^(%a)|([^|]+)|([%d%.]+)$")
+    if kind=="H" then
+        local first=not self.present[who]
+        self.present[who]=true
+        -- Tell them back once, so their bar shows too.
+        if first then self.announced=nil; FT:Coalesce("interruptsHello",function() self:Announce() end,1) end
+        self:Paint(); return
+    end
     if not kind or not SPELLS[spell] then return end
     self:Note(who,spell,cd,kind=="U","sync")
     FT:Coalesce("interruptsGuess",function() self:Guess() end,.5)
@@ -637,11 +646,19 @@ function I:SetPreview(on)
     self.samples=nil
     self:Unlock(); self:Paint(); self:Refresh()
 end
+-- Someone else in the group has ForeverTools: they sent an interrupt, said
+-- they have the bar (even with no interrupt of their own, like a low druid),
+-- or their version was heard (1.14.0: a druid friend's bar never showed).
+I.present={}
 function I:OthersShare()
     local me=UnitName and UnitName("player")
     local roster=self:Roster()
     for _,e in pairs(self.entries) do
         if e.source=="sync" and e.name~=me and roster[e.name] then return true end
+    end
+    local users=FT.VersionCheck and FT.VersionCheck.users or {}
+    for name in pairs(roster) do
+        if name~=me and (self.present[name] or users[name]) then return true end
     end
     return false
 end

@@ -1,7 +1,7 @@
 local _,FT=...
 local S=FT.modules.IconStyles
 S.artwork={};S.bagFills={};S.targetRims={};S.bagSlots={}
-S.extraOptions={{"minimap","Minimap"},{"stances","Stance / totem bars"},{"micro","Micro menu"},{"bags","Bag bar"},{"bagWindows","Bag menu"},{"bank","Bank"},{"gryphons","Gryphon frame"},{"player","Player frame"},{"pet","Pet frame"},{"target","Target frame"},{"tot","Target of target"},{"focus","Focus frame"},{"focustarget","Focus target"},{"party","Party frames"},{"personal","Personal resources"},{"castbar","Cast bars"},{"swing","Swing timers"},{"xp","XP / reputation"},{"tooltip","Tooltips"},{"dialogs","Dialog windows"},{"gameWindows","Game windows"},{"calendar","Calendar"},{"trinkets","Trinket menu"},{"nearby","Nearby enemies"},{"enemyAlert","Enemy alert"},{"bgTimer","Battleground timer"},{"notices","Notices"},{"meters","Meters"},{"ftBars","Interrupt / enemy bars"}}
+S.extraOptions={{"minimap","Minimap"},{"stances","Stance / totem bars"},{"micro","Micro menu"},{"bags","Bag bar"},{"bagWindows","Bag menu"},{"bank","Bank"},{"gryphons","Gryphon frame"},{"player","Player frame"},{"pet","Pet frame"},{"target","Target frame"},{"tot","Target of target"},{"focus","Focus frame"},{"focustarget","Focus target"},{"party","Party frames"},{"raid","Raid frames"},{"personal","Personal resources"},{"castbar","Cast bars"},{"swing","Swing timers"},{"xp","XP / reputation"},{"tooltip","Tooltips"},{"dialogs","Dialog windows"},{"gameWindows","Game windows"},{"calendar","Calendar"},{"trinkets","Trinket menu"},{"nearby","Nearby enemies"},{"enemyAlert","Enemy alert"},{"bgTimer","Battleground timer"},{"notices","Notices"},{"meters","Meters"},{"ftBars","Interrupt / enemy bars"}}
 -- A frame's children / regions, safely: some game frames hold parts that
 -- addons may not touch (the trade window's money boxes, for one). Asking
 -- for those raises an error, so such frames count as empty here.
@@ -2019,6 +2019,7 @@ function S:Apply()
     apply(self)
     if FT.dbReady and not FT:LooksWait() then self:ApplyArtwork() end
     if FT.dbReady then self:ApplyPvp() end
+    if FT.PartyCorners then FT.PartyCorners:Apply() end
 end
 
 local artworkEvents=CreateFrame("Frame")

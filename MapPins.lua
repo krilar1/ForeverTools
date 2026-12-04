@@ -77,10 +77,10 @@ P.points={
     {"dungeon",nil,.277,.479,{{"The Hall of Thanes","13-20"}},map=1455},
 }
 P.kinds={
-    zeppelin={label="Zeppelin",atlas={"Zeppelin","poi-zeppelin","TaxiNode_Horde"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Red"},
-    airship={label="Airship",atlas={"Zeppelin","poi-zeppelin","TaxiNode_Neutral"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow"},
-    boat={label="Boat",atlas={"Boat","poi-boat","Vehicle-Boat","TaxiNode_Neutral"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow"},
-    tram={label="Tram",atlas={"Tram","poi-tram","TaxiNode_Alliance"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Green"},
+    zeppelin={label="Zeppelin",atlas={"Vehicle-Air-Horde","Zeppelin","poi-zeppelin"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Red"},
+    airship={label="Airship",atlas={"Vehicle-Air-Alliance","Zeppelin","poi-zeppelin"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow"},
+    boat={label="Boat",atlas={"TaxiNode_Continent_Neutral","Boat","poi-boat"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow"},
+    tram={label="Tram",atlas={"Vehicle-Ground-Occupied","Tram","poi-tram"},icon="Interface\\TaxiFrame\\UI-Taxi-Icon-Green"},
     portal={label="Portal",atlas={"MagePortalHorde","MagePortalAlliance","poi-portal"},icon="Interface\\Icons\\Spell_Arcane_TeleportOrgrimmar"},
     dungeon={label="Dungeon",atlas={"Dungeon","poi-dungeon"},icon="Interface\\Icons\\INV_Misc_Key_10"},
     raid={label="Raid",atlas={"Raid","poi-raid"},icon="Interface\\Icons\\INV_Misc_Key_13"},
@@ -208,11 +208,12 @@ function P:Refresh()
     local w,h=canvas:GetWidth(),canvas:GetHeight()
     local scale=1/((WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale()) or 1)
     local mine,n=faction(),0
-    local function show(kind,x,y,name,own,note,size)
+    local function show(kind,x,y,name,own,note,size,unknown)
         n=n+1
         local pin=self:Pin(n)
         pin.kind,pin.name,pin.own,pin.note=kind,name,own,note
         self:SetIcon(pin.icon,kind)
+        P:Tint(pin.icon,unknown)
         pin:SetSize(size or 20,size or 20)
         pin:SetScale(scale)
         pin:ClearAllPoints(); pin:SetPoint("CENTER",canvas,"TOPLEFT",x*w/scale,-y*h/scale)
@@ -237,12 +238,150 @@ function P:Refresh()
                     local mineOK=not mine or not node.faction or (node.faction==F.Horde and mine=="Horde") or (node.faction==F.Alliance and mine=="Alliance") or (node.faction~=F.Horde and node.faction~=F.Alliance)
                     local x,y
                     if node.position then x,y=node.position:GetXY() end
-                    if mineOK and inside(x,y) then show("flight",x,y,node.name,false,node.isUndiscovered and "Not discovered yet" or nil,16) end
+                    local state=P:FlightState(node)
+                    local unknown=state=="unknown"
+                    if mineOK and state~="hidden" and inside(x,y) then show("flight",x,y,node.name,false,unknown and "Not discovered yet" or nil,16,unknown) end
                 end
             end
         end
     end
     for i=n+1,#(self.pins or {}) do self.pins[i]:Hide() end
+end
+-- Which flight points this character has found. The map's own list can't
+-- say, so it is read at every flight master (the game knows it there) and
+-- kept per character. A point never seen at a flight master stays gold.
+local function charKey() local ok,g=pcall(UnitGUID,"player"); return ok and plain(g) and type(g)=="string" and g or nil end
+-- Per character: names and ids of the flight points found, and the
+-- continents whose flight master map was opened. The flight master map only
+-- lists points you have found; on a continent seen there, any other point
+-- is one you haven't. Continents never seen there stay gold (a character
+-- that had this addon before keeps its known points gold until then).
+function P:Found()
+    if type(FT.db.flightsFound)~="table" then FT.db.flightsFound={} end
+    local key=charKey(); if not key then return {names={},ids={},continents={}} end
+    local f=FT.db.flightsFound[key]
+    -- v2: earlier builds counted points you hadn't found as found.
+    if type(f)~="table" or type(f.names)~="table" or f.v~=2 then
+        local old=type(f)=="table" and f.fresh
+        f={names={},ids={},continents={},v=2,fresh=old}; FT.db.flightsFound[key]=f
+        -- First seen as a new character (level 10 or lower): it knows no
+        -- flight points yet but its capital's, so every other one is red
+        -- everywhere from the start.
+        local ok,level=pcall(UnitLevel,"player")
+        if ok and plain(level) and type(level)=="number" and level>0 and level<=10 then f.fresh=true end
+    end
+    if type(f.ids)~="table" then f.ids={} end
+    -- Every point the flight map lists for you, found or not. On a continent
+    -- you opened it on, a point not listed is not yours (the other faction's,
+    -- or a druid's).
+    if type(f.listed)~="table" then f.listed={} end
+    if type(f.listedNames)~="table" then f.listedNames={} end
+    if type(f.continents)~="table" then f.continents={} end
+    return f
+end
+-- The continent map a map belongs to.
+local function continentOf(mapID)
+    if not (C_Map and C_Map.GetMapInfo and Enum and Enum.UIMapType) then return end
+    local cont=Enum.UIMapType.Continent or 2
+    for _=1,10 do
+        if type(mapID)~="number" then return end
+        local ok,info=pcall(C_Map.GetMapInfo,mapID)
+        if not ok or type(info)~="table" then return end
+        if info.mapType==cont then return mapID end
+        mapID=info.parentMapID
+    end
+end
+P.continentOf=continentOf
+function P:LearnFlights()
+    local f=self:Found()
+    local learned=false
+    -- Only points the flight map says you can fly to (or stand at) count.
+    if NumTaxiNodes and TaxiNodeName and TaxiNodeGetType then
+        local ok,count=pcall(NumTaxiNodes)
+        if ok and plain(count) and type(count)=="number" then
+            for i=1,math.min(count,500) do
+                local okN,name=pcall(TaxiNodeName,i); local okT,kind=pcall(TaxiNodeGetType,i)
+                if okN and okT and plain(name) and plain(kind) then
+                    if type(name)=="string" and name~="" then
+                        f.listedNames[name]=true; learned=true
+                        if kind=="CURRENT" or kind=="REACHABLE" then f.names[name]=true end
+                    end
+                end
+            end
+        end
+    end
+    local mapID
+    if GetTaxiMapID then local ok,id=pcall(GetTaxiMapID); if ok and plain(id) and type(id)=="number" then mapID=id end end
+    if not mapID and C_Map and C_Map.GetBestMapForUnit then local ok,id=pcall(C_Map.GetBestMapForUnit,"player"); if ok and plain(id) then mapID=id end end
+    if mapID and C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+        local ok,nodes=pcall(C_TaxiMap.GetAllTaxiNodes,mapID)
+        for _,node in ipairs(ok and type(nodes)=="table" and nodes or {}) do
+            if type(node)=="table" then
+                -- state 0: you are here, 1: you can fly there, 2: not found yet.
+                local id,state=node.nodeID,node.state
+                if plain(id) and type(id)=="number" and plain(state) and type(state)=="number" then
+                    f.listed[id]=true; learned=true
+                    if state==0 or state==1 then f.ids[id]=true end
+                end
+            end
+        end
+    end
+    local cont=continentOf(mapID)
+    if learned and cont then f.continents[cont]=true end
+    self.contCache=nil
+end
+-- A new character's capital (its flight point counts as known).
+local CAPITALS={Orc="Orgrimmar",Troll="Orgrimmar",Tauren="Thunder Bluff",Scourge="Undercity",Undead="Undercity",
+    Human="Stormwind",Dwarf="Ironforge",Gnome="Ironforge",NightElf="Rut'theran",["Night Elf"]="Rut'theran"}
+local function capital()
+    local ok,_,race=pcall(UnitRace,"player")
+    return ok and plain(race) and CAPITALS[race] or nil
+end
+-- Which continent each flight point is on (from the game's own list for the
+-- continents seen at a flight master; read once per session).
+function P:PointContinent(node)
+    local f=self:Found()
+    if self.contFor~=f then self.contCache=nil; self.contFor=f end
+    if not self.contCache then
+        local cache={}
+        for cont in pairs(f.continents) do
+            local ok,nodes=pcall(C_TaxiMap.GetTaxiNodesForMap,cont)
+            for _,n in ipairs(ok and type(nodes)=="table" and nodes or {}) do
+                if plain(n.nodeID) and n.nodeID then cache["id:"..n.nodeID]=cont end
+                if plain(n.name) and type(n.name)=="string" then cache["name:"..n.name]=cont end
+            end
+        end
+        self.contCache=cache
+    end
+    local id=plain(node.nodeID) and node.nodeID
+    return (id and self.contCache["id:"..id]) or (plain(node.name) and type(node.name)=="string" and self.contCache["name:"..node.name]) or nil
+end
+-- "known", "unknown", "hidden" (not a point you can use), or nil (no idea: gold).
+function P:FlightState(node)
+    if type(node)~="table" then return end
+    local name=plain(node.name) and type(node.name)=="string" and node.name or nil
+    -- Points the game keeps but no longer uses.
+    if name and name:find("^zzOLD") then return "hidden" end
+    local f=self:Found()
+    local id=plain(node.nodeID) and type(node.nodeID)=="number" and node.nodeID or nil
+    if (id and f.ids[id]) or (name and f.names[name]) then return "known" end
+    if self:PointContinent(node) then
+        local listed=(id and f.listed[id]) or (name and f.listedNames[name])
+        if not listed and next(f.listed)~=nil then return "hidden" end
+        return "unknown"
+    end
+    if f.fresh then
+        local cap=capital()
+        if cap and name and name:find(cap,1,true) then return "known" end
+        return "unknown"
+    end
+end
+function P:Unknown(node) return self:FlightState(node)=="unknown" end
+-- Flight points you haven't found yet: red. Known ones keep their gold.
+local RED={.62,.24,.21}
+function P:Tint(texture,unknown)
+    if unknown then texture:SetDesaturated(true); texture:SetVertexColor(RED[1],RED[2],RED[3]); texture:SetAlpha(.8); texture.ftRed=true
+    elseif texture.ftRed then texture:SetDesaturated(false); texture:SetVertexColor(1,1,1); texture:SetAlpha(1); texture.ftRed=nil end
 end
 function P:Apply()
     self:Settings()
@@ -279,7 +418,10 @@ end
 -- and hover one for each node of it (Copper Vein, Peacebloom...). Uses
 -- GatherMate's own settings ("Show" per kind and its node filter), so its
 -- options window shows the same and the minimap follows too.
-local GM_TYPES={{"Herb Gathering","Herbs"},{"Mining","Minerals"},{"Fishing","Fishing"},{"Treasure","Treasure"}}
+-- Third: the profession it needs. GatherMate's settings are shared by all
+-- your characters, so these are set to "Only with profession": a character
+-- without the profession doesn't see those nodes.
+local GM_TYPES={{"Herb Gathering","Herbs","Herbalism"},{"Mining","Minerals","Mining"},{"Fishing","Fishing","Fishing"},{"Treasure","Treasure"}}
 local gmNodes,gmNodesAt={},{}
 local function gatherMate()
     local gm=rawget(_G,"GatherMate2")
@@ -308,6 +450,10 @@ local function nodesOf(gm,kind)
     return list
 end
 local function gmChanged(gm)
+    -- GatherMate only works out who sees what (profession, tracking) on its
+    -- own events: ask it now, so the map changes right away.
+    local ok,display=pcall(gm.GetModule,gm,"Display",true)
+    if ok and type(display)=="table" and display.UpdateVisibility then pcall(display.UpdateVisibility,display) end
     if gm.SendMessage then pcall(gm.SendMessage,gm,"GatherMate2ConfigChanged") end
 end
 function P:GatherMateMenu(root)
@@ -316,18 +462,27 @@ function P:GatherMateMenu(root)
     local gm=gatherMate(); if not gm then return end
     local db=gm.db.profile
     if type(db.show)~="table" or type(db.filter)~="table" then return end
+    -- Once (1.14.0): kinds this menu set to "Always show" become "Only with
+    -- profession", so characters without it stop seeing those nodes.
+    local s=P:Settings()
+    if not s.gmProfession then
+        s.gmProfession=true
+        for _,k in ipairs(GM_TYPES) do if k[3] and db.show[k[1]]=="always" then db.show[k[1]]="with_profession" end end
+        gmChanged(gm)
+    end
     root:CreateDivider()
     root:CreateTitle("GatherMate")
     for _,k in ipairs(GM_TYPES) do
         local kind,label=k[1],k[2]
         -- Ticked = shown on your map now (GatherMate's "Only with profession"
         -- hides herbs on a miner: that counts as off). On = "Always".
-        local function shown()
-            if type(gm.Visible)=="table" and gm.Visible[kind]~=nil then return gm.Visible[kind]==true end
-            return db.show[kind]=="always"
-        end
-        local item=root:CreateCheckbox(label,shown,function()
-            db.show[kind]=shown() and "never" or "always"
+        -- Ticked: on for your characters ("Never show" is off).
+        local function on() return db.show[kind]~=nil and db.show[kind]~="never" end
+        local text=label
+        local here=type(gm.Visible)=="table" and gm.Visible[kind]
+        if on() and k[3] and here==false then text=label.." |cff8c8c8c(no "..k[3].." here)|r" end
+        local item=root:CreateCheckbox(text,on,function()
+            db.show[kind]=on() and "never" or (k[3] and "with_profession" or "always")
             gmChanged(gm)
         end)
         local nodes=nodesOf(gm,kind)
@@ -373,6 +528,7 @@ FT:RegisterModule("MapPins",P)
 local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("TAXIMAP_OPENED")
 -- Another addon's stray map pins (1.12.1): RXPGuides' vendor pins (Mu'uta
 -- and others) are made on UIParent and handed to HereBeDragons for the
 -- world map. When the map closes, or they are added again while it is
@@ -408,6 +564,8 @@ function P:WatchStrays()
 end
 events:SetScript("OnEvent",function(_,event,name)
     if not FT.dbReady then return end
+    -- At a flight master: which flight points this character has found.
+    if event=="TAXIMAP_OPENED" then P:LearnFlights(); return end
     if event=="PLAYER_LOGIN" or name=="Blizzard_WorldMap" then P:Apply() end
     if event=="PLAYER_LOGIN" then P:WatchStrays() end
 end)

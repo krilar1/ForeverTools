@@ -54,6 +54,8 @@ function Threat:Settings()
     if type(c)~="table" or type(c[1])~="number" or type(c[2])~="number" or type(c[3])~="number" then s.backgroundColor={0,0,0} end
     s.backgroundAlpha=number(s.backgroundAlpha,.6,0,1)
     s.textX=number(s.textX,0,-400,400); s.textY=number(s.textY,2,-400,400)
+    -- How often it updates at most (seconds): .1, .2 (default), .5 or 1.
+    if s.rate~=.1 and s.rate~=.2 and s.rate~=.5 and s.rate~=1 then s.rate=.2 end
     checkedSettings[s]=true
     return s
 end
@@ -685,7 +687,9 @@ function Threat:Update()
     self:UpdateMeter(); self:UpdateText()
 end
 local function updateNow() Threat:Update() end
-function Threat:Changed() FT:Coalesce("threat",updateNow,.2) end
+-- Threat changes come in bursts (every hit in a fight): the meter is
+-- redrawn at most once per "Updates" step.
+function Threat:Changed() FT:Coalesce("threat",updateNow,self:Settings().rate) end
 local events=CreateFrame("Frame")
 local watched={"PLAYER_TARGET_CHANGED","UNIT_THREAT_LIST_UPDATE","UNIT_THREAT_SITUATION_UPDATE","GROUP_ROSTER_UPDATE","UNIT_PET","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","EDIT_MODE_LAYOUTS_UPDATED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA"}
 function Threat:Apply()
@@ -727,6 +731,7 @@ function Threat:Refresh()
     self.lock.label:SetText("Lock meter: "..(s.locked and "On" or "Off")); FT:SetSelected(self.lock,s.locked)
     self.gripChoice.value=s.grip; self.gripChoice.label:SetText(s.grip=="always" and "Resize: always" or "Resize: on mouseover")
     self.gripChoice:SetAlpha(s.locked and .5 or 1)
+    if self.rateChoice then self.rateChoice.value=s.rate; self.rateChoice.label:SetText("Updates: "..(self.rateLabels[s.rate] or "5 times a second")..(s.rate==.1 and " |cffff8a3d(may lag)|r" or "")) end
     self.placeNote:SetText((s.x and "Moved by you." or (self:DamageMeter() and "Placed next to the damage meter." or "Placed on the right side."))
         ..(s.locked and " Locked." or ""))
     self.textToggle.label:SetText("Threat % above target: "..(s.text and "On" or "Off")); FT:SetSelected(self.textToggle,s.text)
@@ -779,6 +784,21 @@ function Threat:Open()
         self.whereChoice:SetPoint("TOPLEFT",276,-108)
         FT:Tooltip(self.whereChoice,"Where","Where the meter and the threat % above your target show. Always shown on this page.")
         local reset=FT:QuietButton(frame,"Reset position and size",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-188)
+        local RATES={{.1,"10 times a second","Smoothest. Can cause lag in big raids (20 and 40 players), on slower PCs.","Spell_Nature_Lightning"},
+            {.2,"5 times a second","The default: smooth, and light enough for 40-player raids.","INV_Misc_PocketWatch_01"},
+            {.5,"Twice a second","Lighter. Numbers jump a little.","INV_Misc_PocketWatch_02"},
+            {1,"Once a second","Lightest. For slow PCs or very busy raids.","INV_Misc_PocketWatch_03"}}
+        self.rateChoice=FT:Dropdown(frame,240,function()
+            local list={}
+            for _,r in ipairs(RATES) do list[#list+1]={value=r[1],label="Updates: "..r[2],icon="Interface\\Icons\\"..r[4],tooltip=r[3],tooltipTitle=r[2]} end
+            return list
+        end,function(value)
+            self:Settings().rate=value; self:Apply()
+            if value==.1 then FT:Toast("10 times a second can cause lag in big raids. Go back to 5 if the game stutters.",5) end
+        end,"INV_Misc_PocketWatch_01")
+        self.rateChoice:SetPoint("TOPLEFT",276,-188)
+        self.rateLabels={}; for _,r in ipairs(RATES) do self.rateLabels[r[1]]=r[2] end
+        FT:Tooltip(self.rateChoice,"Updates","How often the meter and threat % update at most. Faster is smoother but uses more of your PC; 10 times a second can cause lag in big raids.")
         reset:SetScript("OnClick",function() local s=self:Settings(); s.x,s.y,s.width,s.height=nil,nil,nil,nil; self:Apply() end)
         FT:Tooltip(reset,"Reset position and size","Back next to the damage meter, at its starting size.")
         self.lock=FT:QuietButton(frame,"",240,32,"move"); self.lock:SetPoint("TOPLEFT",24,-148)

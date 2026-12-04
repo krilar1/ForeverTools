@@ -11,7 +11,7 @@ local groups={
     {key="everything",label="Everything"},
     {key="g_actions",label="Action bars",parts={"actions","stances","gryphons"}},
     {key="g_buffs",label="Buffs / debuffs",parts={"buffs"}},
-    {key="g_units",label="Unit frames",parts={"player","pet","target","tot","focus","focustarget","party","personal"}},
+    {key="g_units",label="Unit frames",parts={"player","pet","target","tot","focus","focustarget","party","raid","personal"}},
     {key="g_cast",label="Cast bars & timers",parts={"castbar","swing"}},
     {key="g_bags",label="Bags",parts={"bags","bagWindows","bank"}},
     {key="g_menus",label="Minimap & menus",parts={"minimap","micro","xp"}},
@@ -21,7 +21,7 @@ local groups={
 }
 S.skinGroups=groups
 local partLabels={actions="Action bars",stances="Stance / totem",gryphons="Gryphons",buffs="Buffs / debuffs",
-    player="Player",pet="Pet",target="Target",tot="Target's target",focus="Focus",focustarget="Focus target",party="Party",personal="Personal bars",
+    player="Player",pet="Pet",target="Target",tot="Target's target",focus="Focus",focustarget="Focus target",party="Party",raid="Raid",personal="Personal bars",
     castbar="Cast bars",swing="Swing timers",bags="Bag bar",bagWindows="Bag menu",bank="Bank",minimap="Minimap",micro="Micro menu",xp="XP / reputation",
     tooltip="Tooltips",dialogs="Dialog windows",gameWindows="Game windows",calendar="Calendar",trinkets="Trinket menu",nearby="Nearby enemies",enemyAlert="Enemy alert",bgTimer="BG timer",notices="Notices",meters="Meters",ftBars="Bars"}
 local partTips={gameWindows="Character, spellbook, talents, quest log and more. Only frames and borders go dark.",calendar="The calendar: only the outline goes dark.",bank="The bank takes the Bag menu's look.",
@@ -267,6 +267,15 @@ function S:RefreshLook()
         for key,b in pairs(self.ringChoices) do b.label:SetText(b.ftTitle..": "..(m[key]=="dark" and "Dark" or "Game")) end
         buttons[#buttons+1]=self.ringChoices.addonRings; buttons[#buttons+1]=self.ringChoices.gearRing
     end
+    -- Round corners: party and raid frames, each its own (both when both are edited).
+    local roundKeys={}
+    for _,k in ipairs({"party","raid"}) do if contains(edited,k) then roundKeys[#roundKeys+1]=k end end
+    self.roundKeys=roundKeys
+    if #roundKeys>0 and self.partyRound then
+        local r=self:Area(roundKeys[1]).round
+        self.partyRound.label:SetText("Round corners: "..(r=="small" and "Small" or r=="medium" and "Medium" or r=="large" and "Large" or "Off")); FT:SetSelected(self.partyRound,r=="small" or r=="medium" or r=="large")
+        buttons[#buttons+1]=self.partyRound
+    end
     if contains(edited,"micro") then
         local m=self:Area("micro")
         self.microOutline.label:SetText("Extra outline: "..(m.hideSecondary and "Off" or "On")); FT:SetSelected(self.microOutline,not m.hideSecondary)
@@ -337,7 +346,9 @@ function S:Open()
         self.partsHead=FT:Label(self.frame,"",13,true); self.partsHead:SetTextColor(.66,.59,.48); FT:SectionHeading(self.partsHead,nil,300)
         self.lookHead=FT:Label(self.frame,"",13,true); self.lookHead:SetTextColor(.66,.59,.48); FT:SectionHeading(self.lookHead,nil,300)
         self.chips={}
-        for i=1,8 do
+        -- One switch per part of the biggest group.
+        local most=0; for _,g in ipairs(groups) do most=math.max(most,#(g.parts or {})) end
+        for i=1,most do
             local chip=FT:QuietButton(self.frame,"",205,32); chip:Hide()
             chip:SetScript("OnClick",function(owner) local root=self:Settings(); root[owner.part]=not root[owner.part]; self:Apply(); peekPart(owner.part) end)
             FT:Tooltip(chip,function() return partLabels[chip.part] or "" end,function()
@@ -426,6 +437,17 @@ function S:Open()
             FT:Tooltip(b,e[2],e[3].." Gold like the game, or dark in your border color.")
             self.ringChoices[key]=b
         end
+        self.partyRound=FT:QuietButton(self.frame,"",205,32,"skins")
+        FT:MakeChoice(self.partyRound,{{"off","Off","Square corners, like the game.","Spell_ChargeNegative"},{"small","Small","Slightly rounded.","INV_Misc_Gem_Pearl_04"},{"medium","Medium","Softly rounded, like the buff icons.","INV_Misc_Gem_Pearl_04"},{"large","Large","Clearly rounded.","INV_Misc_Gem_Pearl_04"}},
+            function() local k=(self.roundKeys or {})[1] or "party"; local r=self:Area(k).round; return (r=="small" or r=="medium" or r=="large") and r or "off" end,
+            function(v)
+                for _,k in ipairs(self.roundKeys or {"party"}) do
+                    self:Area(k).round=v~="off" and v or nil
+                    -- Rounding turns that part's skin on.
+                    if v~="off" then self:Settings()[k]=true end
+                end
+                self:Apply() end)
+        FT:Tooltip(self.partyRound,"Round corners","Rounded corners on the raid-style party frames (Edit Mode > Party frames > Use raid-style) and the raid frames. With the skin on, those frames also get its border, a soft shadow and a darker background, like your skinned buffs.")
         self.microOutline=FT:QuietButton(self.frame,"",205,32,"skins")
         self.microOutline:SetScript("OnClick",function() local s=self:Area("micro");s.hideSecondary=not s.hideSecondary;self:Apply() end)
         FT:Tooltip(self.microOutline,"Extra micro menu outline","The outer border of the micro menu.")
@@ -440,7 +462,7 @@ function S:Open()
         FT:Tooltip(self.parchment,"Dark parchment","Dark quest and NPC parchment with light text.")
         self.lookControls={self.partChoice,self.presetChoice,self.borderButton,self.colorButton,self.borderLabel,self.borderSlider,self.opacityLabel,self.opacitySlider,
             self.slotLabel,self.slotSlider,self.slotColorButton,self.thickness,self.shadow,self.shadowSizeLabel,self.shadowSizeSlider,self.shadowStrengthLabel,self.shadowStrengthSlider,
-            self.rares,self.elites,self.bagStyle,self.ringChoices.addonRings,self.ringChoices.gearRing,self.microOutline,self.hideArt,self.hideSlotArt,self.parchment,self.reset,self.partsHead,self.lookHead}
+            self.rares,self.elites,self.bagStyle,self.ringChoices.addonRings,self.ringChoices.gearRing,self.partyRound,self.microOutline,self.hideArt,self.hideSlotArt,self.parchment,self.reset,self.partsHead,self.lookHead}
         FT:Tooltip(self.presetChoice,"Template","The style of these parts.")
         FT:Tooltip(self.allPresetChoice,"Template for all areas","Pick a template, then apply it everywhere.")
     end

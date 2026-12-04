@@ -1101,6 +1101,11 @@ do
       -- (2026-11-25) Stonard to Rog'mar (from a Grom'gol > Stonard > Rog'mar
       -- flight).
       [56] = { [3203] = 170 },
+      -- (2026-12-04) Mount Hyjal, recorded by the author. The flight points'
+      -- own numbers aren't known: these two are only for matching by name.
+      [53] = { [90001] = 82 },
+      [90001] = { ["name"] = "Tainted Foothills", [90002] = 37 },
+      [90002] = { ["name"] = "Summit of Eternity" },
     },
     ["Alliance"] = {
       [4] = { [2] = 82 },

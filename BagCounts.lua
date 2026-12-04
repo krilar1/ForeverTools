@@ -184,7 +184,7 @@ function Counts:Hook()
     if self.hooked then return end
     self.hooked=true
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item~=nil then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,function(tip,data) pcall(self.OnTooltip,self,tip,data) end)
+        FT:AddItemPostCall(function(tip,data) pcall(self.OnTooltip,self,tip,data) end)
         -- Macros on your action bars that show an item (#showtooltip or
         -- /use: poisons, potions...): the tooltip is a macro tooltip, so the
         -- item is found from it (1.11.0).
@@ -263,6 +263,7 @@ local toggles={
     {"countFullNames","Full character names","character","First and last names. Alts need one login."},
     {"countShift","Only while Shift is held","INV_Misc_Key_03","Show counts only while holding Shift."},
     {"countSpacer","Empty line before","INV_Misc_Note_01","An empty line before the counts."},
+    {"countRecipes","Recipes: known by","INV_Scroll_03","On recipes (patterns, plans, formulas...), next to the name: a check mark for your characters with that profession who know it, a cross for those who don't yet, a ? for one not checked. Each character is checked when it opens that profession's window."},
 }
 function Counts:Refresh()
     if not self.frame then return end

@@ -59,7 +59,14 @@ function Fonts:Settings(id)
 end
 function Fonts:Catalogue()
     local list = {}
-    for _, entry in ipairs(stock) do list[#list+1] = entry end
+    for _, entry in ipairs(stock) do
+        -- Expressway can be .ttf or .otf: the menu shows the file that is there.
+        if entry.value == "expressway" then
+            local path = self:Resolve({font = "expressway"})
+            entry = {value = entry.value, label = entry.label, path = path or entry.path}
+        end
+        list[#list+1] = entry
+    end
     for _, entry in ipairs(gameExtra) do if self:ValidFont(entry.path) then list[#list+1] = entry end end
     local shared = LibStub and LibStub("LibSharedMedia-3.0", true)
     if shared then

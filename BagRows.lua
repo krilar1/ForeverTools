@@ -150,7 +150,16 @@ function Rows:Layout(frame)
     for _,b in ipairs(plan.hidden) do fadeNow[b]=true end
     for b in pairs(Rows.faded) do if not fadeNow[b] then Rows:Unfade(b) end end
     for b in pairs(fadeNow) do
-        if not Rows.faded[b] then Rows.faded[b]=true; b:SetAlpha(0); b:EnableMouse(false) end
+        Rows.faded[b]=true
+        -- Every time: the game sets a slot visible again when it redraws it
+        -- (opening or closing a bag), which left the hidden quiver's slots
+        -- drawn on top of your other slots.
+        if b:GetAlpha()~=0 then b:SetAlpha(0) end
+        if b:IsMouseEnabled() then b:EnableMouse(false) end
+        -- And off screen: the game can still draw it (an opening animation
+        -- doesn't go through SetAlpha), so it must not sit on your slots.
+        b:ClearAllPoints(); b:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",-4000,-4000)
+        Rows:KeepFaded(b)
     end
     -- Special rows from the bottom up: the first bag's first row on top, each
     -- row starting on the left.
@@ -397,9 +406,25 @@ function Rows:GrowUp(frame,extra)
         if ok and type(s)=="table" and s.enabled and type(s.frames)=="table" and name and s.frames[name] then pcall(mover.Place,mover,frame,name) end
     end
 end
+-- A hidden row's slot stays invisible and unclickable: the game turning it
+-- visible or clickable again is undone right away.
+function Rows:KeepFaded(b)
+    self.keeping=self.keeping or setmetatable({},{__mode="k"})
+    if self.keeping[b] then return end
+    self.keeping[b]=true
+    hooksecurefunc(b,"SetAlpha",function(owner,a)
+        if Rows.fixing or not (Rows.faded and Rows.faded[owner]) or a==0 then return end
+        Rows.fixing=true; owner:SetAlpha(0); Rows.fixing=false
+    end)
+    hooksecurefunc(b,"EnableMouse",function(owner,on)
+        if Rows.fixing or not (Rows.faded and Rows.faded[owner]) or not on then return end
+        if InCombatLockdown() and owner.IsProtected and owner:IsProtected() then return end
+        Rows.fixing=true; owner:EnableMouse(false); Rows.fixing=false
+    end)
+end
 function Rows:Unfade(b)
     if self.faded then self.faded[b]=nil end
-    b:SetAlpha(1); b:EnableMouse(true)
+    self.fixing=true; b:SetAlpha(1); b:EnableMouse(true); self.fixing=false
 end
 -- Back to the game's own layout (switched off).
 function Rows:Restore(frame)
@@ -592,6 +617,23 @@ function Rows:Debug()
     if host then say("Bag: shown "..q(host,"IsShown").." level "..q(host,"GetFrameLevel").." strata "..q(host,"GetFrameStrata").." toplevel "..q(host,"IsToplevel").." alpha "..q(host,"GetAlpha").." watch "..tostring(host.ftRowsWatch and host.ftRowsWatch:IsShown() or false)) end
     local fw=forward
     say("Reagent icon button: "..(fw and ("shown "..q(fw,"IsVisible").." strata "..q(fw,"GetFrameStrata").." level "..q(fw,"GetFrameLevel").." clicks to "..tostring(fw:GetAttribute("clickbutton") and fw:GetAttribute("clickbutton"):GetName())) or "not made"))
+    -- The bag's own slot under the mouse (any bag), and each special bag.
+    if host and host.EnumerateValidItems then
+        local list={}
+        for _,bag in ipairs(self:Plan(host).all) do list[#list+1]=bag..(self:Hidden(bag) and " hidden" or " shown") end
+        say("Special bags: "..(#list>0 and table.concat(list,", ") or "none").."  faded slots: "..(function() local n=0 for _ in pairs(self.faded or {}) do n=n+1 end return n end)())
+        for _,b in host:EnumerateValidItems() do
+            if b:IsMouseOver() then
+                local icon=b.icon or b.Icon
+                local function shown(t) return t and t.IsShown and tostring(t:IsShown()) or "-" end
+                say("Slot under the mouse: bag "..q(b,"GetBagID").." slot "..q(b,"GetID").." faded "..tostring(self.faded and self.faded[b] or false).." alpha "..q(b,"GetAlpha").."/"..q(b,"GetEffectiveAlpha").." mouse "..q(b,"IsMouseEnabled").." grey "..q(icon,"IsDesaturated"))
+                say("  search overlay "..shown(b.searchOverlay).." context overlay "..shown(b.ItemContextOverlay).." extended "..shown(b.extendedFrame).." matches "..tostring(b.matchesSearch).." context "..tostring(b.itemContextMatchResult).." parent "..tostring(b:GetParent() and (b:GetParent():GetName() or "?")).." level "..q(b,"GetFrameLevel"))
+                local others=0
+                for _,o in host:EnumerateValidItems() do if o~=b and o:IsVisible() and o:IsMouseOver() then others=others+1 end end
+                say("  other slots drawn at the same spot: "..others)
+            end
+        end
+    end
     local rf=self:ReagentFrame()
     if not rf then say("Reagent bag: its window is not open"); return end
     say("Reagent window: "..q(rf,"GetName").." parked "..tostring(rf.ftRowsParked==true).." shown "..q(rf,"IsShown").." alpha "..q(rf,"GetAlpha").." level "..q(rf,"GetFrameLevel").." strata "..q(rf,"GetFrameStrata"))

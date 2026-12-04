@@ -13,8 +13,29 @@ local _,FT=...
 --     combat too.
 --   * Nothing runs while the feature is off; with it on, cooldown text only
 --     ticks while a cooldown is running.
+-- Any gear (1.14.0): pick which slots get a button (Slots) and their order
+-- (Order). Each one uses and swaps the gear in that slot, the same way.
 local T={queue={}}
 local SLOTS={13,14}
+-- Every slot that can get a button: name, icon, what fits in it, and the
+-- slot it pairs with (right-click in the menu puts it there).
+local GEAR={
+    {1,"Head","INV_Helmet_03",{INVTYPE_HEAD=1}},{2,"Neck","INV_Jewelry_Necklace_07",{INVTYPE_NECK=1}},
+    {3,"Shoulders","INV_Shoulder_02",{INVTYPE_SHOULDER=1}},{15,"Back","INV_Misc_Cape_02",{INVTYPE_CLOAK=1}},
+    {5,"Chest","INV_Chest_Cloth_17",{INVTYPE_CHEST=1,INVTYPE_ROBE=1}},{4,"Shirt","INV_Shirt_White_01",{INVTYPE_BODY=1}},
+    {19,"Tabard","INV_Shirt_GuildTabard_01",{INVTYPE_TABARD=1}},{9,"Wrists","INV_Bracer_07",{INVTYPE_WRIST=1}},
+    {10,"Hands","INV_Gauntlets_04",{INVTYPE_HAND=1}},{6,"Waist","INV_Belt_03",{INVTYPE_WAIST=1}},
+    {7,"Legs","INV_Pants_02",{INVTYPE_LEGS=1}},{8,"Feet","INV_Boots_02",{INVTYPE_FEET=1}},
+    {11,"Ring 1","INV_Jewelry_Ring_03",{INVTYPE_FINGER=1},12},{12,"Ring 2","INV_Jewelry_Ring_03",{INVTYPE_FINGER=1},11},
+    {13,"Trinket 1","INV_Jewelry_Talisman_07",{INVTYPE_TRINKET=1},14},{14,"Trinket 2","INV_Jewelry_Talisman_07",{INVTYPE_TRINKET=1},13},
+    {16,"Main hand","INV_Sword_04",{INVTYPE_WEAPON=1,INVTYPE_2HWEAPON=1,INVTYPE_WEAPONMAINHAND=1},17},
+    {17,"Off hand","INV_Shield_04",{INVTYPE_WEAPON=1,INVTYPE_WEAPONOFFHAND=1,INVTYPE_SHIELD=1,INVTYPE_HOLDABLE=1},16},
+    {18,"Ranged","INV_Weapon_Bow_02",{INVTYPE_RANGED=1,INVTYPE_RANGEDRIGHT=1,INVTYPE_THROWN=1,INVTYPE_RELIC=1}},
+}
+local INFO={}
+for _,g in ipairs(GEAR) do INFO[g[1]]={slot=g[1],name=g[2],icon=g[3],fits=g[4],pair=g[5]} end
+T.GEAR,T.INFO=GEAR,INFO
+local SHORT={[11]="1",[12]="2",[13]="1",[14]="2",[16]="MH",[17]="OH"}
 local SIZE,GAP,MENU_COLS=36,4,4
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
 local function num(v) if plain(v) and type(v)=="number" then return v end end
@@ -33,6 +54,11 @@ function T:Settings()
     -- Placed before 1.3.0 (a saved spot): counts as locked, no first-time button.
     if s.locked==nil and s.x then s.locked=true end
     if type(s.locked)~="boolean" then s.locked=nil end
+    -- The buttons, in order (slot numbers). Before 1.14.0: the two trinkets.
+    local slots,seen={},{}
+    if type(s.slots)=="table" then for _,v in ipairs(s.slots) do if INFO[v] and not seen[v] then seen[v]=true; slots[#slots+1]=v end end end
+    if #slots==0 then slots={13,14} end
+    s.slots=slots
     return s
 end
 -- Cooldown of a worn slot or of an item ID: start, duration (or nil).
@@ -54,17 +80,27 @@ local function short(left)
     if left>=60 then return math.floor(left/60+.5).."m" end
     return tostring(math.floor(left+.5))
 end
-local function isTrinket(id)
+-- Does this item go in a slot of this kind (a set of INVTYPE_ names)?
+local function fits(id,set)
     if not id then return false end
     local get=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     if not get then return false end
     local ok,_,_,_,equipLoc=pcall(get,id)
-    return ok and equipLoc=="INVTYPE_TRINKET"
+    return ok and plain(equipLoc) and set[equipLoc]==1
 end
--- Every trinket you carry: the two worn ones, then those in your bags.
-function T:List()
+-- The slot and the one it pairs with (trinkets, rings, weapons).
+local function family(slot)
+    local i=INFO[slot] or INFO[13]
+    return i.pair and {i.slot,i.pair} or {i.slot},i
+end
+-- Everything for one slot you carry: what you wear there (and in the slot
+-- it pairs with), then what fits from your bags. Trinkets by default.
+function T:List(forSlot)
     local out={}
-    for _,slot in ipairs(SLOTS) do
+    local slots,info=family(forSlot or 13)
+    local set={}
+    for _,sl in ipairs(slots) do for k in pairs(INFO[sl].fits) do set[k]=1 end end
+    for _,slot in ipairs(slots) do
         local id=GetInventoryItemID and num(GetInventoryItemID("player",slot))
         if id then
             local link=GetInventoryItemLink and GetInventoryItemLink("player",slot)
@@ -82,11 +118,11 @@ function T:List()
             for i=1,n do
                 local quick
                 if idOf then local okI,v=pcall(idOf,bag,i); quick=okI and num(v) or nil end
-                if not idOf or (quick and isTrinket(quick)) then
+                if not idOf or (quick and fits(quick,set)) then
                     local found,item=pcall(info,bag,i)
                     if found and type(item)=="table" and plain(item) then
                         local id=num(item.itemID)
-                        if id and isTrinket(id) then out[#out+1]={id=id,bag=bag,index=i,link=plain(item.hyperlink) and item.hyperlink or nil,icon=item.iconFileID} end
+                        if id and fits(id,set) then out[#out+1]={id=id,bag=bag,index=i,link=plain(item.hyperlink) and item.hyperlink or nil,icon=item.iconFileID} end
                     end
                 end
             end
@@ -94,11 +130,14 @@ function T:List()
     end
     return out
 end
--- Do you carry a trinket at all (worn or in your bags)?
-function T:HasAny() return #self:List()>0 end
--- A trinket in either slot right now.
+-- Anything at all for your buttons (worn or in your bags)?
+function T:HasAny()
+    for _,slot in ipairs(self:Settings().slots) do if #self:List(slot)>0 then return true end end
+    return false
+end
+-- Something worn in one of your buttons' slots right now.
 function T:Worn()
-    for _,slot in ipairs({13,14}) do
+    for _,slot in ipairs(self:Settings().slots) do
         local id=GetInventoryItemID and GetInventoryItemID("player",slot)
         if issecretvalue and issecretvalue(id) then return true end
         if id then return true end
@@ -155,9 +194,38 @@ function T:Bar()
     for _,t in ipairs(f.fillTextures) do t:Hide() end; for _,t in ipairs(f.borderTextures) do t:Hide() end
     f.name=FT:Label(f,"Trinket menu",12); FT:Caption(f.name,f,"above",6); f.name:Hide()
     f.hint=FT:Label(f,"Drag to move",12); FT:Caption(f.hint,f,"below",6); f.hint:Hide()
-    f.buttons={}
-    for i,slot in ipairs(SLOTS) do
-        local b=makeIcon(f,"ForeverToolsTrinket"..i,true)
+    f.buttons={}; f.bySlot={}
+    self.bar=f
+    for _,slot in ipairs(self:Settings().slots) do self:SlotButton(slot) end
+    -- First time on: the bar waits where it is, movable, with a button to
+    -- lock it there (no trip to Move elements needed).
+    -- A drag handle above the buttons (they stay clickable, also in a fight)
+    -- and the Lock in place button below them.
+    local handle=CreateFrame("Frame",nil,UIParent); f.dragHandle=handle
+    handle:SetSize(150,20); handle:SetPoint("BOTTOM",f,"TOP",0,6); handle:SetFrameStrata("HIGH")
+    handle:EnableMouse(true); handle:RegisterForDrag("LeftButton"); FT:Panel(handle)
+    handle.text=FT:Label(handle,"Trinket menu: drag here",11); handle.text:SetPoint("CENTER")
+    handle:SetScript("OnDragStart",function() if not busy() then f:StartMoving() end end)
+    handle:SetScript("OnDragStop",function() f:StopMovingOrSizing(); self:SavePlace() end)
+    handle:Hide()
+    local lock=FT:QuietButton(UIParent,"Lock in place",150,28,"confirm"); f.lockHere=lock
+    lock:SetFrameStrata("HIGH"); lock:SetPoint("TOP",f,"BOTTOM",0,-8); lock:Hide()
+    FT:SaveButton(lock)
+    lock:SetScript("OnClick",function() self:LockHere() end)
+    FT:Tooltip(lock,"Lock in place","Drag the trinket buttons where you want them, then click to lock. Move them later with Move elements or the Trinket menu page.")
+    f:Hide()
+    self:Layout()
+    return f
+end
+-- One slot's button (secure: made out of combat only). The trinket ones
+-- keep their old names, so /click ForeverToolsTrinket1 and 2 still work.
+function T:SlotButton(slot)
+    local f=self.bar; if not f then return end
+    if f.bySlot[slot] then return f.bySlot[slot] end
+    if busy() then return end
+    do
+        local name=slot==13 and "ForeverToolsTrinket1" or slot==14 and "ForeverToolsTrinket2" or ("ForeverToolsGear"..slot)
+        local b=makeIcon(f,name,true)
         b:RegisterForClicks("AnyUp","AnyDown")
         -- "/use 13" uses whatever trinket is in that slot. (The game's own
         -- "item" button type looked the item up by name and errored on a
@@ -179,36 +247,21 @@ function T:Bar()
                 GameTooltip:SetOwner(owner,"ANCHOR_TOP"); if GameTooltip.SetInventoryItem then GameTooltip:SetInventoryItem("player",slot) end
                 local q=self.queue[slot]
                 if q then
-                    GameTooltip:AddLine(" "); GameTooltip:AddLine("Swaps after the fight: "..(plain(q.link) and q.link or "the trinket you picked"),1,.82,.2)
-                    GameTooltip:AddLine("To cancel: click it again in the menu, or pick the trinket you wear now.",.72,.66,.55,true)
+                    GameTooltip:AddLine(" "); GameTooltip:AddLine("Swaps after the fight: "..(plain(q.link) and q.link or "the item you picked"),1,.82,.2)
+                    GameTooltip:AddLine("To cancel: click it again in the menu, or pick the one you wear now.",.72,.66,.55,true)
                 end
                 GameTooltip:Show()
             end
             self:OpenMenu(owner)
         end)
         b:HookScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end; self:MenuLeft() end)
-        f.buttons[i]=b
+        b:Hide()
+        if self.moving then b:EnableMouse(false) end
+        f.buttons[#f.buttons+1]=b; f.bySlot[slot]=b
+        local skins=FT.modules.IconStyles
+        if skins and skins.Track then pcall(skins.Track,skins,b,"trinkets") end
+        return b
     end
-    -- First time on: the bar waits where it is, movable, with a button to
-    -- lock it there (no trip to Move elements needed).
-    -- A drag handle above the buttons (they stay clickable, also in a fight)
-    -- and the Lock in place button below them.
-    local handle=CreateFrame("Frame",nil,UIParent); f.dragHandle=handle
-    handle:SetSize(150,20); handle:SetPoint("BOTTOM",f,"TOP",0,6); handle:SetFrameStrata("HIGH")
-    handle:EnableMouse(true); handle:RegisterForDrag("LeftButton"); FT:Panel(handle)
-    handle.text=FT:Label(handle,"Trinket menu: drag here",11); handle.text:SetPoint("CENTER")
-    handle:SetScript("OnDragStart",function() if not busy() then f:StartMoving() end end)
-    handle:SetScript("OnDragStop",function() f:StopMovingOrSizing(); self:SavePlace() end)
-    handle:Hide()
-    local lock=FT:QuietButton(UIParent,"Lock in place",150,28,"confirm"); f.lockHere=lock
-    lock:SetFrameStrata("HIGH"); lock:SetPoint("TOP",f,"BOTTOM",0,-8); lock:Hide()
-    FT:SaveButton(lock)
-    lock:SetScript("OnClick",function() self:LockHere() end)
-    FT:Tooltip(lock,"Lock in place","Drag the trinket buttons where you want them, then click to lock. Move them later with Move elements or the Trinket menu page.")
-    f:Hide()
-    self.bar=f
-    self:Layout()
-    return f
 end
 -- Is this the first time the bar shows (never placed or locked)?
 function T:FirstPlace()
@@ -221,29 +274,52 @@ function T:LockHere()
     if self.bar and self.bar.lockHere then self.bar.lockHere:Hide(); self.bar.dragHandle:Hide() end
     FT:Toast("Trinket menu locked. Move it later with Move elements.",3)
 end
--- Which slots get a button: both, or only the one with a trinket when you
--- carry a single trinket (worn or in your bags).
+-- Which slots get a button, in your order. "Hide empty slots" leaves out a
+-- slot with nothing worn or in your bags for it; of a pair (two trinkets,
+-- two rings) with a single item between them, only one button shows.
 function T:ShownSlots()
     -- Moving shows the same buttons as playing, so the box sits exactly
-    -- where they are (two buttons while moving shifted it sideways).
-    local list=self:List()
-    if #list==1 then return {[list[1].slot or 13]=true},1 end
-    return {[13]=true,[14]=true},2
+    -- where they are.
+    local s=self:Settings()
+    local chosen={}; for _,slot in ipairs(s.slots) do chosen[slot]=true end
+    local out,lists={},{}
+    for _,slot in ipairs(s.slots) do
+        local list=lists[slot] or self:List(slot)
+        local pair=INFO[slot].pair
+        if pair then lists[pair]=list end
+        local show=true
+        if s.hideEmpty and #list==0 then show=false end
+        -- One item for a chosen pair: only the slot it is in (or the first).
+        if show and pair and chosen[pair] and #list==1 then
+            local where=list[1].slot
+            if where then show=where==slot else show=self:FirstOf(slot,pair) end
+        end
+        if show then out[#out+1]=slot end
+    end
+    return out,#out
+end
+-- The first of two slots in your order.
+function T:FirstOf(a,b)
+    for _,slot in ipairs(self:Settings().slots) do if slot==a then return true elseif slot==b then return false end end
+    return true
 end
 function T:Layout()
     local f=self.bar; if not f or busy() then return end
     local s=self:Settings()
     f:SetScale(s.size)
     local shown,count=self:ShownSlots()
-    local i=0
-    for _,b in ipairs(f.buttons) do
-        b:ClearAllPoints()
-        if shown[b.slot] then
-            i=i+1; b:Show()
+    local on={}
+    for i,slot in ipairs(shown) do
+        local b=self:SlotButton(slot)
+        if b then
+            on[b]=true
+            b:ClearAllPoints(); b:Show()
             if s.vertical then b:SetPoint("TOP",f,"TOP",0,-(i-1)*(SIZE+GAP)) else b:SetPoint("LEFT",f,"LEFT",(i-1)*(SIZE+GAP),0) end
-        else b:Hide() end
+        end
     end
-    self.shownCount=count
+    for _,b in ipairs(f.buttons) do if not on[b] then b:ClearAllPoints(); b:Hide() end end
+    count=math.max(1,count)
+    self.shownCount=table.concat(shown,",")
     if s.vertical then f:SetSize(SIZE,SIZE*count+GAP*(count-1)) else f:SetSize(SIZE*count+GAP*(count-1),SIZE) end
     self:Place()
 end
@@ -272,7 +348,7 @@ function T:Update()
     local running=false
     for _,b in ipairs(f.buttons) do
         local icon=GetInventoryItemTexture and GetInventoryItemTexture("player",b.slot)
-        b.icon:SetTexture(plain(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        b.icon:SetTexture(plain(icon) and icon or ("Interface\\Icons\\"..(INFO[b.slot] and INFO[b.slot].icon or "INV_Misc_QuestionMark")))
         b.icon:SetDesaturated(not (plain(icon) and icon))
         local start,duration=slotCooldown(b.slot)
         paintCooldown(b,start,duration,s.numbers)
@@ -316,7 +392,7 @@ function T:Menu()
     m.items={}
     m:SetScript("OnEnter",function() self.menuOver=true end)
     m:SetScript("OnLeave",function() self.menuOver=false; self:MenuLeft() end)
-    m.empty=m:CreateFontString(nil,"OVERLAY","GameFontDisableSmall"); m.empty:SetPoint("CENTER"); m.empty:SetText("No other trinkets in your bags")
+    m.empty=m:CreateFontString(nil,"OVERLAY","GameFontDisableSmall"); m.empty:SetPoint("CENTER"); m.empty:SetText("Nothing for this slot in your bags")
     self.menu=m
     return m
 end
@@ -349,13 +425,17 @@ local function menuItem(self,m,i)
         for _,q in pairs(self.queue) do if same(q,e) then waiting=true end end
         if waiting then GameTooltip:AddLine("Waiting to swap in after the fight. Click again to cancel.",1,.82,.2,true)
         elseif e and slot and e.slot==slot and self.queue[slot] then GameTooltip:AddLine("Click to keep it and cancel the waiting swap.",1,.82,.2,true)
-        else GameTooltip:AddLine("Left-click: this slot. Right-click: the other slot."..(busy() and " In a fight it waits until the fight ends." or ""),.72,.66,.55,true) end
+        else
+            local pair=slot and INFO[slot] and INFO[slot].pair
+            GameTooltip:AddLine((pair and "Left-click: this slot. Right-click: "..INFO[pair].name.."." or "Click to put it on.")..(busy() and " In a fight it waits until the fight ends." or ""),.72,.66,.55,true)
+        end
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end; self.menuOver=false; self:MenuLeft() end)
     b:SetScript("OnClick",function(owner,mouse)
         local target=self.menuFor and self.menuFor.slot or 13
-        if mouse=="RightButton" then target=target==13 and 14 or 13 end
+        local pair=INFO[target] and INFO[target].pair
+        if mouse=="RightButton" and pair then target=pair end
         -- Already waiting to swap in (for either slot): cancel that instead.
         for slot,q in pairs(self.queue) do if same(q,owner.entry) then self:Unqueue(slot); return end end
         self:Equip(owner.entry,target)
@@ -368,7 +448,7 @@ local PAD=5
 -- Fill the menu; returns true when a listed trinket is cooling down.
 function T:FillMenu()
     local m=self:Menu(); local s=self:Settings()
-    local list=self:List(); local running=false
+    local list=self:List(self.menuFor and self.menuFor.slot); local running=false
     local per=MENU_COLS
     for i,e in ipairs(list) do
         local b=menuItem(self,m,i)
@@ -378,7 +458,7 @@ function T:FillMenu()
         if e.slot then start,duration=slotCooldown(e.slot) else start,duration=itemCooldown(e.id) end
         paintCooldown(b,start,duration,s.numbers)
         if start then running=true end
-        b.worn:SetText(e.slot==13 and "1" or e.slot==14 and "2" or "")
+        b.worn:SetText(e.slot and (SHORT[e.slot] or "•") or "")
         local row,col=math.floor((i-1)/per),(i-1)%per
         b:ClearAllPoints(); b:SetPoint("TOPLEFT",m,"TOPLEFT",PAD+col*(SIZE+GAP),-PAD-row*(SIZE+GAP))
         b:Show()
@@ -444,7 +524,8 @@ function T:Equip(entry,slot)
 end
 function T:RunQueue()
     if busy() then return end
-    for _,slot in ipairs(SLOTS) do
+    local slots={}; for slot in pairs(self.queue) do slots[#slots+1]=slot end; table.sort(slots)
+    for _,slot in ipairs(slots) do
         local e=self.queue[slot]
         if e then self.queue[slot]=nil; self:Equip(e,slot) end
     end
@@ -553,6 +634,48 @@ function T:SetMoving(on)
     self:Refresh()
 end
 -- Settings page (PvP > Trinket menu) ----------------------------------------
+-- Move a slot one place (-1 left / up, 1 right / down) in the row.
+function T:MoveSlot(slot,step)
+    local list=self:Settings().slots
+    for i,v in ipairs(list) do
+        if v==slot then
+            local j=i+step
+            if j>=1 and j<=#list then list[i],list[j]=list[j],list[i]; self:Apply() end
+            return
+        end
+    end
+end
+-- The Order row: one icon per button, in order.
+function T:RefreshOrder()
+    if not self.orderIcons then return end
+    local s=self:Settings()
+    for i,slot in ipairs(s.slots) do
+        local b=self.orderIcons[i]
+        if not b then
+            b=CreateFrame("Button",nil,self.frame); b:SetSize(30,30)
+            b.icon=b:CreateTexture(nil,"ARTWORK"); b.icon:SetAllPoints(); FT:RoundIcon(b.icon)
+            b.num=b:CreateFontString(nil,"OVERLAY","NumberFontNormalSmall"); b.num:SetPoint("BOTTOMRIGHT",-1,1)
+            local hi=b:CreateTexture(nil,"HIGHLIGHT"); hi:SetAllPoints(); hi:SetColorTexture(1,1,1,.15)
+            b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+            b:SetScript("OnClick",function(owner,mouse) self:MoveSlot(owner.slot,mouse=="RightButton" and 1 or -1) end)
+            b:SetScript("OnEnter",function(owner)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(owner,"ANCHOR_TOP"); GameTooltip:SetText(INFO[owner.slot].name)
+                GameTooltip:AddLine("Click: move "..(self:Settings().vertical and "up" or "left")..". Right-click: move "..(self:Settings().vertical and "down" or "right")..".",.72,.66,.55,true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+            self.orderIcons[i]=b
+        end
+        b.slot=slot
+        local worn=GetInventoryItemTexture and GetInventoryItemTexture("player",slot)
+        b.icon:SetTexture(plain(worn) and worn or ("Interface\\Icons\\"..INFO[slot].icon))
+        b.num:SetText(i)
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT",self.frame,"TOPLEFT",100+((i-1)%12)*34,-218-math.floor((i-1)/12)*34)
+        b:Show()
+    end
+    for i=#s.slots+1,#self.orderIcons do self.orderIcons[i]:Hide() end
+end
 function T:Refresh()
     if not self.frame then return end
     local s=self:Settings()
@@ -563,17 +686,19 @@ function T:Refresh()
     self.sizeLabel:SetText(string.format("Size: %d%%",math.floor(s.size*100+.5)))
     self.settingSize=true; self.sizeSlider:SetValue(s.size); self.settingSize=false
     FT:RefreshPreview(self.frame)
-    self.hideEmpty.label:SetText("Hide without trinkets: "..(s.hideEmpty and "On" or "Off")); FT:SetSelected(self.hideEmpty,s.hideEmpty)
+    self.hideEmpty.label:SetText("Hide empty slots: "..(s.hideEmpty and "On" or "Off")); FT:SetSelected(self.hideEmpty,s.hideEmpty)
+    local names={}; for _,slot in ipairs(s.slots) do names[#names+1]=INFO[slot].name end
+    self.slotsButton.label:SetText("Slots: "..table.concat(names,", "))
+    self:RefreshOrder()
     self.note:SetText(self.pending and "Saved. Changes after the fight." or "")
     -- On, but nothing to show yet: say so plainly.
     local worn=self:Worn()
     local say
     if s.enabled and not self.moving and not worn then
         if not self:HasAny() then
-            say=s.hideEmpty and "The menu shows once you equip a trinket."
-                or "The menu shows once you equip a trinket."
+            say="The buttons show once you have something for your slots."
         else
-            say="No trinket equipped. Point at a button to pick one from your bags."
+            say="Nothing worn in your slots. Point at a button to pick from your bags."
         end
     end
     self.callout:Say(say)
@@ -581,36 +706,53 @@ function T:Refresh()
 end
 function T:Open()
     if not self.frame then
-        local frame=FT:Window("ForeverToolsTrinketPage","Trinket menu",540,420); self.frame=frame
-        FT:PageInfo(frame,"Trinket menu","Two buttons for your trinkets, with cooldowns. Point at one to see every trinket you carry; left-click puts it in that slot, right-click in the other.\n\nIn a fight the swap waits until the fight ends. Key: a macro with /click ForeverToolsTrinket1 (or 2).")
-        local hint=FT:Label(frame,"Use and swap trinkets from two buttons.",12); hint:SetPoint("TOPLEFT",24,-64); hint:SetWidth(492); hint:SetTextColor(.66,.59,.48)
+        local frame=FT:Window("ForeverToolsTrinketPage","Trinket menu",540,500); self.frame=frame
+        FT:PageInfo(frame,"Trinket menu","Buttons for your trinkets (or any gear you pick under Slots), with cooldowns. Point at one to see everything you carry for that slot; left-click puts it in that slot, right-click in the other one of a pair (trinkets, rings, weapons).\n\nIn a fight the swap waits until the fight ends. Key: a macro with /click ForeverToolsTrinket1 (or 2). Other slots: /click ForeverToolsGear plus the slot number (ForeverToolsGear2 for your neck).")
+        local hint=FT:Label(frame,"Use and swap trinkets, or any gear, from a row of buttons.",12); hint:SetPoint("TOPLEFT",24,-64); hint:SetWidth(492); hint:SetTextColor(.66,.59,.48)
         self.toggle=FT:AccentButton(frame,"",492,34,FT:FactionIcon()); self.toggle:SetPoint("TOPLEFT",24,-90)
         self.previewButton=FT:TopPreview(frame,self.toggle,{get=function() return self.moving==true end,set=function(on) self:SetMoving(on) end,
             tip="Not in a fight."})
         self.toggle:SetScript("OnClick",function() local s=self:Settings(); s.enabled=not s.enabled; self:Apply() end)
-        FT:Tooltip(self.toggle,"Trinket menu","Show two trinket buttons.")
+        FT:Tooltip(self.toggle,"Trinket menu","A row of buttons for your trinkets, or any gear you pick under Slots.")
         self.layout=FT:QuietButton(frame,"",240,32,"move"); self.layout:SetPoint("TOPLEFT",24,-136)
         FT:MakeChoice(self.layout,{{false,"Side by side"},{true,"Vertical","One above the other."}},function() return self:Settings().vertical==true end,function(v) self:Settings().vertical=v; self:Apply() end)
         FT:Tooltip(self.layout,"Layout","Side by side, or one above the other.")
         self.numbers=FT:QuietButton(frame,"",240,32,"INV_Misc_PocketWatch_01"); self.numbers:SetPoint("TOPLEFT",276,-136)
         self.numbers:SetScript("OnClick",function() local s=self:Settings(); s.numbers=not s.numbers; self:Update(); self:Refresh() end)
         FT:Tooltip(self.numbers,"Cooldown numbers","Show the time left as a number.")
-        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-186)
-        self.sizeSlider=CreateFrame("Slider",nil,frame,"OptionsSliderTemplate"); self.sizeSlider:SetSize(320,18); self.sizeSlider:SetPoint("TOPLEFT",196,-184)
+        -- Which slots get a button (added at the end of the row).
+        self.slotsButton=FT:QuietButton(frame,"",492,32,"INV_Chest_Cloth_17"); self.slotsButton:SetPoint("TOPLEFT",24,-176)
+        local choices={}
+        for _,g in ipairs(GEAR) do choices[#choices+1]={g[1],g[2],nil,g[3]} end
+        FT:MakeMultiChoice(self.slotsButton,choices,function(slot) for _,v in ipairs(self:Settings().slots) do if v==slot then return true end end end,function(slot)
+            local s=self:Settings()
+            for i,v in ipairs(s.slots) do if v==slot then
+                -- Keep at least one.
+                if #s.slots>1 then table.remove(s.slots,i); self.queue[slot]=nil end
+                self:Apply(); return
+            end end
+            s.slots[#s.slots+1]=slot; s.enabled=true; self:Apply()
+        end)
+        FT:Tooltip(self.slotsButton,"Slots","Which gear gets a button. New ones go at the end of the row; change the order below.")
+        -- The order: the buttons as icons. Click moves one left (up), right-click right (down).
+        self.orderLabel=FT:Label(frame,"Order",14); self.orderLabel:SetPoint("TOPLEFT",24,-226)
+        self.orderIcons={}
+        self.sizeLabel=FT:Label(frame,"",14); self.sizeLabel:SetPoint("TOPLEFT",24,-274)
+        self.sizeSlider=CreateFrame("Slider",nil,frame,"OptionsSliderTemplate"); self.sizeSlider:SetSize(320,18); self.sizeSlider:SetPoint("TOPLEFT",196,-272)
         self.sizeSlider:SetMinMaxValues(.7,1.5); self.sizeSlider:SetValueStep(.05); self.sizeSlider:SetObeyStepOnDrag(true)
         self.sizeSlider:SetScript("OnValueChanged",function(_,v) if self.settingSize then return end; self:Settings().size=math.floor(v*20+.5)/20; FT:Coalesce("trinketSize",function() self:Apply() end,.1) end)
         FT:Tooltip(self.sizeSlider,"Size","Button size (70% to 150%).")
-        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-264)
+        local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-352)
         reset:SetScript("OnClick",function() if not busy() then self:ResetPosition() end end)
         FT:Tooltip(reset,"Reset position","Put the buttons back near the middle of the screen.")
-        self.mouseover=FT:QuietButton(frame,"",240,32,"INV_Misc_Spyglass_02"); self.mouseover:SetPoint("TOPLEFT",24,-224)
+        self.mouseover=FT:QuietButton(frame,"",240,32,"INV_Misc_Spyglass_02"); self.mouseover:SetPoint("TOPLEFT",24,-312)
         self.mouseover:SetScript("OnClick",function() local s=self:Settings(); s.mouseover=not s.mouseover; self:Fade(); self:Refresh() end)
         FT:Tooltip(self.mouseover,"Show on mouseover","Invisible until you point at them. They still work.")
-        self.hideEmpty=FT:QuietButton(frame,"",240,32,"INV_Misc_Bag_08"); self.hideEmpty:SetPoint("TOPLEFT",276,-224)
+        self.hideEmpty=FT:QuietButton(frame,"",240,32,"INV_Misc_Bag_08"); self.hideEmpty:SetPoint("TOPLEFT",276,-312)
         self.hideEmpty:SetScript("OnClick",function() local s=self:Settings(); s.hideEmpty=not s.hideEmpty; self:Apply() end)
-        FT:Tooltip(self.hideEmpty,"Hide without trinkets","No buttons while you have no trinket.")
-        self.note=FT:Label(frame,"",12); self.note:SetPoint("TOPLEFT",24,-308); self.note:SetWidth(492); self.note:SetTextColor(.66,.59,.48)
-        self.callout=FT:Callout(frame,492,"INV_Jewelry_Talisman_07"); self.callout:SetPoint("TOPLEFT",24,-330)
+        FT:Tooltip(self.hideEmpty,"Hide empty slots","No button for a slot when you have nothing for it, worn or in your bags.")
+        self.note=FT:Label(frame,"",12); self.note:SetPoint("TOPLEFT",24,-396); self.note:SetWidth(492); self.note:SetTextColor(.66,.59,.48)
+        self.callout=FT:Callout(frame,492,"INV_Jewelry_Talisman_07"); self.callout:SetPoint("TOPLEFT",24,-418)
         -- Equipping or looting a trinket changes what the box says.
         FT:Sections(frame,{{"Buttons",self.layout},{"Position",reset}})
         frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); frame:RegisterEvent("BAG_UPDATE_DELAYED")
@@ -633,8 +775,8 @@ T.events:SetScript("OnEvent",function(_,event)
         -- A trinket came or went: show or hide the buttons (after the fight
         -- if in one; secure buttons can't be shown or hidden then).
         if T.bar and (event=="BAG_UPDATE_DELAYED" or event=="PLAYER_EQUIPMENT_CHANGED") then
-            local _,count=T:ShownSlots()
-            if T.bar:IsShown()~=T:Wanted() or count~=T.shownCount then T:Apply() end
+            local shown=T:ShownSlots()
+            if T.bar:IsShown()~=T:Wanted() or table.concat(shown,",")~=T.shownCount then T:Apply() end
         end
     end,.1) end
 end)

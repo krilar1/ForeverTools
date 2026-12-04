@@ -153,7 +153,7 @@ end
 function Lock:HookTooltip()
     if self.tooltipHooked or not TooltipDataProcessor or not Enum or not Enum.TooltipDataType or not Enum.TooltipDataType.Item then return end
     self.tooltipHooked=true
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,function(tip,data)
+    FT:AddItemPostCall(function(tip,data)
         if tip~=GameTooltip or not Lock:On() or type(data)~="table" then return end
         if readable(data.id) and Lock:Has(data.id) then tip:AddLine("|TInterface\\PetBattles\\PetBattle-LockIcon:0|t Locked (Alt + right-click to unlock)",1,.82,0) end
     end)

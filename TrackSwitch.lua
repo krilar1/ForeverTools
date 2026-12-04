@@ -35,13 +35,22 @@ end
 T.EVERY={{2,"2 seconds"},{3,"3 seconds"},{5,"5 seconds"},{10,"10 seconds"},{30,"30 seconds"},{60,"1 minute"},{120,"2 minutes"},{300,"5 minutes"}}
 function T:Every() local n=tonumber(settings().trackSwitchEvery); return n and n>=2 and n or 3 end
 function T:EveryText() local n=self:Every(); for _,e in ipairs(self.EVERY) do if e[1]==n then return e[2] end end; return n.." seconds" end
--- Does this character have what the mode needs?
-function T:Known(mode)
+-- What the setting does on this character (it is shared by all of them):
+-- the other one when this character only knows that one, keep the one it
+-- knows when it can't switch, nil when it knows neither.
+function T:Effective(mode)
     mode=mode or self:Mode()
-    if mode=="herbs" then return find(HERBS)~=nil end
-    if mode=="minerals" then return find(MINERALS)~=nil end
-    return find(HERBS)~=nil and find(MINERALS)~=nil
+    if mode=="off" then return nil end
+    local herbs,minerals=find(HERBS)~=nil,find(MINERALS)~=nil
+    if mode=="swap" then
+        if herbs and minerals then return "swap" end
+        return herbs and "herbs" or minerals and "minerals" or nil
+    end
+    if mode=="herbs" then return herbs and "herbs" or minerals and "minerals" or nil end
+    return minerals and "minerals" or herbs and "herbs" or nil
 end
+-- Does this character have anything for the mode?
+function T:Known(mode) return self:Effective(mode)~=nil end
 -- Why it waits right now (nil = go ahead). keep=true: only what blocks
 -- turning tracking back on.
 function T:Paused(keep)
@@ -77,7 +86,7 @@ local frame=CreateFrame("Frame")
 frame:Hide()
 frame:SetScript("OnUpdate",function(_,dt)
     timer=timer+dt
-    local mode=T:Mode()
+    local mode=T.effective or "off"
     if mode=="swap" then
         local every=T:Every()
         if timer<every then return end
@@ -92,8 +101,9 @@ frame:SetScript("OnUpdate",function(_,dt)
     end
 end)
 function T:Apply()
-    local mode=self:Mode()
-    local on=FT.dbReady and mode~="off" and self:Known(mode)
+    local mode=FT.dbReady and self:Effective() or nil
+    self.effective=mode
+    local on=mode~=nil
     if on and not frame:IsShown() then timer=0 end
     frame:SetShown(on and true or false)
 end

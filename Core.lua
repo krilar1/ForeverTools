@@ -1,6 +1,6 @@
 local addonName, FT = ...
 FT.name = addonName
-FT.version = "1.13.0"
+FT.version = "1.14.0"
 FT.modules = {}
 FT.headingFont = "Fonts\\FRIZQT__.TTF"
 FT.bodyFont = "Fonts\\ARIALN.TTF"
@@ -123,6 +123,47 @@ end
 function FT:Unfade(f)
     local g=f and f.ftFade
     if g and g:IsPlaying() then g:Stop(); f:SetAlpha(1) end
+end
+-- Item tooltip extras (IDs, counts, known by, soft res, marks): registered
+-- with the game's item tooltips, and also run for items on your action bars
+-- when the game builds that tooltip without item data (1.14.0: nothing
+-- showed when hovering an item on a bar).
+FT.itemPostCalls={}
+local function tipPlain(v) return v~=nil and not (issecretvalue and issecretvalue(v)) end
+function FT:AddItemPostCall(fn)
+    table.insert(self.itemPostCalls,fn)
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item~=nil then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,fn)
+    end
+    self:HookActionItems()
+end
+function FT:ActionItemID(slot)
+    if not (tipPlain(slot) and GetActionInfo) then return end
+    local ok,kind,id=pcall(GetActionInfo,slot)
+    if not ok or not tipPlain(kind) or not tipPlain(id) then return end
+    if kind=="item" and type(id)=="number" then return id end
+    if kind=="macro" and GetMacroItem then
+        local okM,_,link=pcall(GetMacroItem,id)
+        if okM and tipPlain(link) and type(link)=="string" then return tonumber(link:match("item:(%d+)")) end
+    end
+end
+function FT:HookActionItems()
+    if self.actionItemsHooked or not (hooksecurefunc and GameTooltip and GameTooltip.SetAction) then return end
+    self.actionItemsHooked=true
+    -- Did the game's own item or macro tooltip run in this build?
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        for _,kind in ipairs({"Item","Macro"}) do
+            local t=Enum.TooltipDataType[kind]
+            if t~=nil then TooltipDataProcessor.AddTooltipPostCall(t,function(tip) if tip then tip.ftItemBuilt=GetTime() end end) end
+        end
+    end
+    hooksecurefunc(GameTooltip,"SetAction",function(tip,slot)
+        if tip.ftItemBuilt==GetTime() then return end
+        local id=FT:ActionItemID(slot); if not id then return end
+        local data={id=id,ftAction=true}
+        for _,fn in ipairs(FT.itemPostCalls) do pcall(fn,tip,data) end
+        if tip.Show then tip:Show() end
+    end)
 end
 function FT:Coalesce(key, fn, delay)
     self.coalesced = self.coalesced or {}
@@ -1304,10 +1345,16 @@ end
 -- A setting with a few fixed choices: click opens the list (never a
 -- hidden click-to-cycle). list: {{value, label, tooltip}, ...} or a function
 -- returning it; get() gives the current value, set(value) stores it.
+-- A list item's icon: a name from Interface\\Icons, or a full path.
+function FT:ChoiceIcon(icon)
+    if type(icon) ~= "string" or icon == "" then return icon end
+    if icon:find("\\", 1, true) then return icon end
+    return "Interface\\Icons\\" .. icon
+end
 function FT:MakeChoice(button, list, get, set)
     button.options = function()
         local out = {}
-        for _, c in ipairs(type(list) == "function" and list() or list) do out[#out + 1] = {value = c[1], label = c[2], tooltip = c[3]} end
+        for _, c in ipairs(type(list) == "function" and list() or list) do out[#out + 1] = {value = c[1], label = c[2], tooltip = c[3], icon = FT:ChoiceIcon(c[4])} end
         return out
     end
     button.onSelect = function(value) set(value) end
@@ -1323,7 +1370,7 @@ function FT:MakeMultiChoice(button, list, isOn, toggle)
     button.multi = true
     button.options = function()
         local out = {}
-        for _, c in ipairs(type(list) == "function" and list() or list) do out[#out + 1] = {value = c[1], label = c[2], tooltip = c[3], selected = isOn(c[1]) and true or false} end
+        for _, c in ipairs(type(list) == "function" and list() or list) do out[#out + 1] = {value = c[1], label = c[2], tooltip = c[3], icon = FT:ChoiceIcon(c[4]), selected = isOn(c[1]) and true or false} end
         return out
     end
     button.onSelect = function(value) toggle(value) end
@@ -1463,7 +1510,7 @@ function FT:OpenHome()
             {"Macros","MacrosHub","macros","Ready-made class macros, your own macros and macro room"},
             {"Buff reminders","BuffsHub","Spell_Magic_GreaterBlessingofKings","Missing buffs, low ranks and cooldowns"},
             {"Appearance","Appearance","Spell_Holy_MindVision","Fonts, unit frames, skins, chat and tooltip"},
-            {"Combat","SystemCombat","Ability_DualWield","Threat meter, rare alerts, interrupts and group role"},
+            {"Combat","SystemCombat","Ability_DualWield","Threat meter, spell marks, smart alerts and interrupts"},
             {"PvP","PvP",self:FactionIcon(),"Enemy cooldowns, stealth alerts, nearby enemies"},
             {"Keybinds","Keybinds","INV_Misc_Key_14","Quick keybind, spell binds, wheel casting and smart key"},
             {"On-screen info","SystemDisplay","INV_Misc_Spyglass_03","FPS, leveling stats, flight timer, minimap and quests"},
@@ -1651,6 +1698,8 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "threat" then FT:OpenModule("Threat")
     elseif command:match("^mappoint") then if FT.MapPins then FT.MapPins:Command((message or ""):match("^%s*%S+%s*(.-)%s*$")) end
     elseif command == "recipes" then if FT.Recipes then FT.Recipes:Open() end
+    elseif command == "raids" then if FT.RaidLog then FT.RaidLog:Show() end
+    elseif command == "raid" or command:match("^raid%s") then if FT.RaidLog then FT.RaidLog:Command((message or ""):match("^%s*%S+%s*(.-)%s*$")) end
     elseif command == "colordebug" then
         local c = FT.modules.UnitColors
         local line = c and (c:Report() or "Target class colors are off.") or "?"
@@ -1684,6 +1733,7 @@ SlashCmdList.FOREVERTOOLS = function(message)
         end)
     elseif command == "itemdebug" then if FT.modules.System then FT.modules.System:ItemDebug() end
     elseif command == "interruptdebug" then if FT.modules.Interrupts then FT.modules.Interrupts:Debug() end
+    elseif command == "stealthdebug" then if FT.Enemies then FT:DebugBox("Stealth alerts debug", function() FT.Enemies:StealthDebug() end) end
     elseif command == "rowdebug" then if FT.BagRows then FT:DebugBox("Bag rows debug", function() FT.BagRows:Debug() end) end
     elseif command == "reagentdebug" then if FT.Reagents then FT:DebugBox("Reagents debug", function() FT.Reagents:Debug() end) end
     elseif command == "recipesdebug" then if FT.Recipes then FT:DebugBox("Recipes debug", function() FT.Recipes:Debug() end) end
@@ -1695,6 +1745,7 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "dr" then if FT.modules.Diminish then FT:DebugBox("Diminishing returns", function() FT.modules.Diminish:Diagnose() end) end
     elseif command == "countdebug" then if FT.Bags and FT.Bags.Debug then FT:DebugBox("Item counts debug", function() FT.Bags:Debug() end) end
     elseif command == "kickdebug" then if FT.modules.Interrupts then FT:DebugBox("Interrupt message debug", function() FT.modules.Interrupts:KickDebug() end) end
+    elseif command == "markdebug" then if FT.SpellMarks then FT:DebugBox("Spell marks debug", function() FT.SpellMarks:Debug() end) end
     elseif command == "keydebug" then if FT.modules.SmartKey then FT:DebugBox("Smart key debug", function() FT.modules.SmartKey:Debug() end) end
     elseif command == "nearbydebug" then if FT.Enemies and FT.Enemies.NearbyDebug then FT:DebugBox("Nearby enemies debug", function() FT.Enemies:NearbyDebug() end) end
     elseif command == "lag" then if FT.modules.Lag then FT.modules.Lag:Start() end
@@ -1702,6 +1753,7 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "launch" then local layout=FT.modules.EditModeLayout; if layout then layout:Remind(true) end
     elseif command == "editmode" or command == "editmode remind" then local layout=FT.modules.EditModeLayout; if layout then if command == "editmode remind" then layout:Remind(true) else layout:Show() end end
     elseif command == "newchar" or command == "newcharacter" then if FT.modules.Profiles then FT.modules.Profiles:AskNewCharacter() end
+    elseif command == "earlier" then if FT.modules.Chat and FT.modules.Chat.OpenCopy then FT.modules.Chat:OpenCopy(SELECTED_CHAT_FRAME or ChatFrame1,true) end
     elseif command == "copy" then if FT.modules.Chat and FT.modules.Chat.OpenCopy then FT.modules.Chat:OpenCopy() end
     elseif command == "threatdebug" then if FT.modules.Threat and FT.modules.Threat.Debug then FT:DebugBox("Threat debug", function() FT.modules.Threat:Debug() end) end
     elseif command == "skindebug" then if FT.modules.IconStyles and FT.modules.IconStyles.SkinDebug then FT:DebugBox("Skin debug", function() FT.modules.IconStyles:SkinDebug() end) end
@@ -1937,6 +1989,54 @@ function FT:CloseChoices(clicked)
     if clicked and (clicked == menu.owner or (clicked.GetParent and clicked:GetParent() == menu.list)) then return end
     menu:Hide()
 end
+-- Icons for choice lists that bring none of their own: picked from the
+-- words of each choice (times get a clock, directions an arrow, colors a
+-- swatch in that color, "Off"/"Never" a red sign...). A list where no
+-- choice matches stays without icons.
+local ARROW = {
+    up = "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up", down = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up",
+    left = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", right = "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up",
+}
+local SWATCH = "Interface\\Buttons\\WHITE8X8"
+local COLORS = {red = {1, .2, .15}, orange = {1, .55, .1}, yellow = {1, .9, .2}, white = {1, 1, 1}, green = {.3, .9, .3}, blue = {.3, .6, 1}, purple = {.7, .4, 1}}
+local WORDS = {
+    {{"never", "until", "when it's gone", "^off$", "^none$", "don't"}, "Spell_ChargeNegative"},
+    {{"hidden", "invisible"}, "Spell_Magic_LesserInvisibilty"},
+    {{"second", "minute", "hour", "min before", "every time"}, "INV_Misc_PocketWatch_01"},
+    {{"^up$", "above", "^up "}, ARROW.up}, {{"^down$", "below", "^down "}, ARROW.down},
+    {{"^left", "left of"}, ARROW.left}, {{"^right", "right of", "beside", "^away$"}, ARROW.right},
+    {{"horizontal", "side by side", "one line", "on one line"}, "INV_Misc_Note_01"},
+    {{"vertical", "^list$", "per line", "^lines$"}, "INV_Misc_Note_02"},
+    {{"mouseover", "hover"}, "INV_Misc_Spyglass_02"},
+    {{"always", "everywhere", "^shown$", "on the icon", "inside"}, "Spell_Holy_MindVision"},
+    {{"combat", "fights"}, "Ability_DualWield"},
+    {{"battleground", "pvp"}, "INV_BannerPVP_02"},
+    {{"raid"}, "Spell_Holy_PrayerOfFortitude"},
+    {{"instance", "dungeon"}, "INV_Misc_Key_14"},
+    {{"group", "party", "all characters"}, "INV_Misc_GroupNeedMore"},
+    {{"open world", "world"}, "INV_Misc_Map_01"},
+    {{"alone", "this character", "^me$"}, "INV_Misc_Head_Human_01"},
+    {{"leveling"}, "INV_Misc_Book_09"},
+    {{"chosen"}, "Spell_Holy_WordFortitude"}, {{"all buffs"}, "Spell_Holy_PrayerOfFortitude"},
+    {{"^gold$"}, "INV_Misc_Coin_01"}, {{"^dark$"}, "Spell_Shadow_DeathCoil"},
+    {{"default", "^game"}, "INV_Misc_Gear_01"}, {{"^ask$"}, "INV_Misc_QuestionMark"}, {{"automatic"}, "INV_Misc_Gear_01"},
+    {{"^text$", "outline", "^thin"}, "INV_Misc_Note_01"}, {{"^bar$"}, "INV_Misc_PocketWatch_02"},
+    {{"jpg", "png", "tga"}, "INV_Scroll_03"}, {{"class color"}, "INV_Misc_Head_Human_01"},
+}
+function FT:AutoChoiceIcon(label)
+    if type(label) ~= "string" then return end
+    local text = label:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    for name, color in pairs(COLORS) do if text == name or text:find("^" .. name .. " ") then return SWATCH, color end end
+    if text == "your color" then return SWATCH, COLORS.white end
+    for _, entry in ipairs(WORDS) do
+        for _, word in ipairs(entry[1]) do
+            if text:find(word) then
+                local icon = entry[2]
+                return icon:find("\\", 1, true) and icon or ("Interface\\Icons\\" .. icon)
+            end
+        end
+    end
+end
 function FT:ShowChoices(owner)
     if not (owner and owner.ftCombatOK) and self:CombatOpenRequest() then return end
     if not self.choiceMenu then
@@ -1995,8 +2095,26 @@ function FT:ShowChoices(owner)
     menu.scroll:SetVerticalScroll(0)
     for _, row in ipairs(menu.rows) do row:Hide() end
     local seen, kinds = {}, 0
+    -- No icons of their own: pick them from the words (see AutoChoiceIcon).
+    local own = false
+    for _, item in ipairs(options) do if item.icon then own = true end end
+    local auto = false
+    if not own and not owner.noAutoIcons then
+        local found = 0
+        for _, item in ipairs(options) do
+            local icon, color = self:AutoChoiceIcon(item.label)
+            item.autoIcon, item.autoColor = icon, color
+            if icon then found = found + 1 end
+        end
+        -- Only when most choices got one: a list of names stays plain.
+        auto = found > 0 and found * 2 >= #options
+        for _, item in ipairs(options) do
+            if auto then item.icon = item.autoIcon or "Interface\\Icons\\INV_Misc_Note_01"; item.iconColor = item.autoColor end
+            item.autoIcon, item.autoColor = nil, nil
+        end
+    end
     for _, item in ipairs(options) do if item.icon and not seen[item.icon] then seen[item.icon] = true; kinds = kinds + 1 end end
-    menu.iconsDiffer = kinds > 1 or (owner.alwaysIcons and kinds > 0)
+    menu.iconsDiffer = kinds > 1 or ((owner.alwaysIcons or auto) and kinds > 0)
     for index, item in ipairs(options) do
         local row = menu.rows[index]
         if not row then
@@ -2041,12 +2159,24 @@ function FT:ShowChoices(owner)
             -- An atlas (a character's race portrait) when the item has one.
             if item.atlas and row.icon.SetAtlas then row.icon:SetAtlas(item.atlas); row.icon:SetTexCoord(0, 1, 0, 1); row.icon.ftAtlas = true
             else row.icon:SetTexture(item.icon); if row.icon.ftAtlas then row.icon:SetTexCoord(.07, .93, .07, .93); row.icon.ftAtlas = nil end end
+            local c = item.iconColor; if c then row.icon:SetVertexColor(c[1], c[2], c[3]) else row.icon:SetVertexColor(1, 1, 1) end
             row.icon:SetAlpha(1); row.icon:SetSize(20, 20)
         else row.icon:SetAlpha(0); row.icon:SetWidth(1) end
         self:SetSelected(row, owner.multi and item.selected or (not owner.multi and owner.value == item.value))
         -- Unavailable choices stay visible (greyed) and explain themselves on hover.
         if row.SetMotionScriptsWhileDisabled then row:SetMotionScriptsWhileDisabled(true) end
         row:SetEnabled(not item.disabled); row:SetAlpha(item.disabled and .45 or 1)
+        -- A font in the list (font menus): its name is written in that font.
+        local font = type(item.path) == "string" and item.path:lower():find("%.[ot]tf$") and item.path
+        if font then
+            local path, size, flags = row.label:GetFont()
+            if not row.ftDefaultFont then row.ftDefaultFont = {path, size, flags} end
+            local ok, set = pcall(row.label.SetFont, row.label, font, row.ftDefaultFont[2] or 13, row.ftDefaultFont[3] or "")
+            row.ftFontSet = ok and set ~= false
+            if not row.ftFontSet then pcall(row.label.SetFont, row.label, unpack(row.ftDefaultFont)) end
+        elseif row.ftFontSet then
+            pcall(row.label.SetFont, row.label, unpack(row.ftDefaultFont)); row.ftFontSet = nil
+        end
         row:Show()
     end
     menu:Show(); menu:Raise()
@@ -2536,7 +2666,10 @@ end
 -- Yes/no questions: the damage meter's look with the game's own buttons.
 -- Escape or Cancel closes it; nothing happens unless you confirm.
 -- combatOK: may ask in a fight (soft reserve rolls).
-function FT:Confirm(message,action,combatOK)
+-- opts (optional): yes = text on the confirm button; check = {text=, value=}
+-- adds a check box, and action gets whether it is ticked; onCheck(ticked)
+-- when it is clicked; onClose() when the window closes (any way).
+function FT:Confirm(message,action,combatOK,opts)
     if InCombatLockdown() and not combatOK then return end
     if not self.confirm then
         local f = CreateFrame("Frame", "ForeverToolsConfirm", UIParent)
@@ -2548,19 +2681,31 @@ function FT:Confirm(message,action,combatOK)
         f.yes = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.yes:SetSize(150, 26); f.yes:SetText("Confirm")
         f.no = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.no:SetSize(150, 26); f.no:SetText(CANCEL or "Cancel")
         f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 16); f.no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 16)
-        f.yes:SetScript("OnClick", function() local fn = f.action; f.action = nil; f:Hide(); if fn then fn() end end)
+        f.check = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate"); f.check:SetSize(24, 24)
+        f.check.label = self:Label(f, "", 13); f.check.label:SetPoint("LEFT", f.check, "RIGHT", 2, 0)
+        f.check:SetPoint("BOTTOM", f, "BOTTOM", -40, 48); f.check:Hide(); f.check.label:Hide()
+        f.yes:SetScript("OnClick", function() local fn = f.action; local ticked = f.check:IsShown() and f.check:GetChecked() and true or false; f.action = nil; f:Hide(); if fn then fn(ticked) end end)
         f.no:SetScript("OnClick", function() f.action = nil; f:Hide() end)
-        f:HookScript("OnHide", function() f.action = nil end)
+        f.check:SetScript("OnClick", function(b) if f.onCheck then f.onCheck(b:GetChecked() and true or false) end end)
+        f:HookScript("OnHide", function() f.action = nil; local close = f.onClose; f.onClose = nil; f.onCheck = nil; if close then close() end end)
         self:AddClose(f, function() f.action = nil; f:Hide() end, 2)
         if UISpecialFrames then table.insert(UISpecialFrames, "ForeverToolsConfirm") end
         f:Hide()
         self.confirm = f
     end
     local f = self.confirm
+    -- A new question replaces the old one: the old one's close runs first.
+    if f.onClose then local close = f.onClose; f.onClose = nil; close() end
     f.action = action
+    f.onCheck = opts and opts.onCheck; f.onClose = opts and opts.onClose
     f.text:SetText(message)
+    f.yes:SetText(opts and opts.yes or "Confirm")
+    f.no:SetText(opts and opts.no or CANCEL or "Cancel")
+    local check = opts and opts.check
+    f.check:SetShown(check and true or false); f.check.label:SetShown(check and true or false)
+    if check then f.check.label:SetText(check.text or ""); f.check:SetChecked(check.value and true or false) end
     local h = f.text:GetStringHeight(); if type(h) ~= "number" then h = 40 end
-    f:SetHeight(math.max(130, h + 104))
+    f:SetHeight(math.max(130, h + 104 + (check and 30 or 0)))
     f:Show(); f:Raise()
 end
 
@@ -2583,10 +2728,12 @@ function FT:TopPreview(frame, main, opts)
     b:SetScript("OnClick", function()
         local on = not opts.get()
         opts.set(on)
-        if on then FT:Toast("Drag it into place. Click Preview again to lock it.", 4) end
+        -- Things that sit in a fixed place (marks on your buttons) aren't dragged.
+        if on and not opts.noDrag then FT:Toast("Drag it into place. Click Preview again to lock it.", 4) end
         refresh()
     end)
-    self:Tooltip(b, "Preview", (opts.tip and (opts.tip .. " ") or "") .. "Shows it on screen with examples, so you can drag it into place. Click again to lock it.")
+    self:Tooltip(b, "Preview", opts.noDrag and ((opts.tip or "Shows it on screen with examples.") .. " Click again to hide it.")
+        or ((opts.tip and (opts.tip .. " ") or "") .. "Shows it on screen with examples, so you can drag it into place. Click again to lock it."))
     frame.ftPreviewButton = b
     frame:HookScript("OnShow", refresh)
     frame:HookScript("OnHide", function() if opts.get() then opts.set(false) end end)

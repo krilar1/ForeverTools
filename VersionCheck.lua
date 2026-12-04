@@ -62,10 +62,21 @@ function V:Tell(version)
     local text="ForeverTools "..version.." is out (you have "..FT.version.."). Update it on CurseForge."
     print("|cffffd100ForeverTools:|r "..text)
 end
-function V:Heard(message,channel)
+-- Who in your group has ForeverTools (heard their version): the interrupt
+-- bar shows in a group once someone else there has it.
+V.users={}
+function V:Heard(message,channel,sender)
     if not plain(message) or type(message)~="string" then return end
     local version=message:match("^V|(.+)$")
     if not version or not parse(version) then return end
+    if plain(sender) and type(sender)=="string" then
+        local who=Ambiguate and Ambiguate(sender,"short") or sender:match("^[^-]+")
+        if who and not self.users[who] then
+            self.users[who]=true
+            local I=FT.modules and FT.modules.Interrupts
+            if I and I.Paint then FT:Coalesce("interruptsPaint",function() I:Paint() end,.5) end
+        end
+    end
     self:Tell(version)
     -- They have an older one: answer on the same channel (at most every
     -- two minutes), so they hear about yours.
@@ -73,10 +84,10 @@ function V:Heard(message,channel)
 end
 local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN"); events:RegisterEvent("CHAT_MSG_ADDON"); events:RegisterEvent("GROUP_ROSTER_UPDATE")
-events:SetScript("OnEvent",function(_,event,prefix,message,channel)
+events:SetScript("OnEvent",function(_,event,prefix,message,channel,sender)
     if not FT.dbReady then return end
     if event=="CHAT_MSG_ADDON" then
-        if plain(prefix) and prefix==PREFIX then V:Heard(message,channel) end
+        if plain(prefix) and prefix==PREFIX then V:Heard(message,channel,sender) end
     elseif event=="PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then V.prefixed=true; pcall(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX) end
         -- Updated since a newer version was seen: forget it.

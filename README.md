@@ -1,6 +1,6 @@
 # ForeverTools
 
-**Quality-of-life tools for WoW: Forever — version 1.13.0.**
+**Quality-of-life tools for WoW: Forever — version 1.14.0.**
 
 ForeverTools brings everyday interface adjustments and useful tools together in
 one place. Everything starts **off**, so the game looks like Blizzard's until you
@@ -93,7 +93,7 @@ the home window. Use **`/rl`** to reload the UI.
   battlegrounds tidy, and a preview helps you set it up (Combat).
 - **Threat:** a threat meter styled like and placed next to the game's damage
   meter, and your threat % above your target (Combat), everywhere or only in
-  dungeons and raids. Fonts can change the threat meter's and the damage
+  dungeons and raids, updating up to 10 times a second. Fonts can change the threat meter's and the damage
   meter's text.
 - **Cooldown reminders:** a short nudge to use a ready racial, trinket or long
   cooldown on elites, rares and big pulls, and now and then while leveling
@@ -131,10 +131,13 @@ the home window. Use **`/rl`** to reload the UI.
 - **PvP awareness** (off by default): stealth alert, marked players with a
   reason and a red alert when they show up, and a nearby enemies list that
   targets on click and works in combat (PvP).
-- **Trinket menu** (PvP, off by default): two buttons for your trinket slots
-  that work in combat, with cooldowns; hover for every trinket you carry and
-  click one to put it on (in a fight the swap waits until it ends; click it
-  again to cancel).
+- **Trinket menu** (PvP, off by default): buttons for your trinket slots, or
+  any gear slots you pick, in the order you choose, that work in combat, with
+  cooldowns; hover for every item you carry for that slot and click one to put
+  it on (in a fight the swap waits until it ends; click it again to cancel).
+- **Raid log** (raids): each raid is logged by itself: bosses, members, epic
+  loot and the consumables at ready checks and pulls. /ft raids shows the line
+  for the guild website; after a raid you're asked to reload so it uploads.
 - **Enemy cooldowns** (PvP, off by default): big cooldowns enemy players have
   used (PvP trinket, racials, Blind, Ice Block, Divine Shield, fears and more)
   with the time left, on a movable bar and by your target's frame.

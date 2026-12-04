@@ -58,9 +58,9 @@ function Profiles:ShowSwitcher(owner)
 end
 -- Only preferences are copied. Macro history and installed WoW macros belong to
 -- the character and are never rewritten by loading an appearance profile.
-local keys={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","macroScope","macroUnlearnedIcons","macroBulkMouseover","macroPoisonConfirm","macroUpdates","chat","system","customKeybinds","customFonts","lootRoll","tooltip","buffReminder","customMacros","flightTimer","leveling","dispelGlow","actionMacros","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert","alertStack","sapTracker","friendMarks"}
+local keys={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","macroScope","macroUnlearnedIcons","macroBulkMouseover","macroPoisonConfirm","macroUpdates","chat","system","customKeybinds","customFonts","lootRoll","tooltip","buffReminder","customMacros","flightTimer","leveling","dispelGlow","actionMacros","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert","alertStack","sapTracker","friendMarks","spellMarks","smartAlerts"}
 -- Every module that must redraw after settings change (load, login, reset).
-local applyModules={"QualityOfLife","FontManager","UnitColors","IconStyles","Chat","System","CustomKeybinds","LootRoll","BuffReminder","FlightTimer","Leveling","DispelGlow","QuestTracker","MinimapIcons","RareAlert","Threat","CooldownReminder","SmartKey","Totems","DruidMana","SellMarks","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","MapPins","TradeLog","TargetAlert","AlertStack","SapTracker","FriendMarks"}
+local applyModules={"QualityOfLife","FontManager","UnitColors","IconStyles","Chat","System","CustomKeybinds","LootRoll","BuffReminder","FlightTimer","Leveling","DispelGlow","QuestTracker","MinimapIcons","RareAlert","Threat","CooldownReminder","SmartKey","Totems","DruidMana","SellMarks","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","MapPins","TradeLog","TargetAlert","AlertStack","SapTracker","FriendMarks","SpellMarks","SmartAlerts"}
 local function copy(value)
     if type(value) ~= "table" then return value end
     local result={}; for k,v in pairs(value) do result[k]=copy(v) end; return result
@@ -1378,7 +1378,7 @@ end
 -- by an earlier (or later) version must still bring everything it can. Each
 -- setting area that fails the checks is left out (it keeps its defaults) and
 -- named in skipped; the rest is imported.
-local areaNames={fps="FPS counter",fonts="Fonts",unitColors="Unit frames",iconStyles="Skins",chat="Chat",system="System settings",customKeybinds="Mouse-wheel casting",customFonts="Your font files",lootRoll="Loot rolls",tooltip="Tooltip",buffReminder="Buff reminders",customMacros="Your macros",flightTimer="Flight timer",leveling="Leveling stats",dispelGlow="Dispel glow",actionMacros="Macro places",rareAlert="Rare alerts",threat="Threat meter",fireAlert="Fire alert",smartKey="Smart key",totems="Totems",movers="Element positions",queueTimer="Battleground timer",trinkets="Trinket menu",autoRelease="Auto release",personal="Game resource bars",interrupts="Interrupt bar",thanks="Thanks",moveWindows="Game window places",bags="Bags",enemies="Enemy alerts",diminish="Diminishing returns",enemyCooldowns="Enemy cooldowns",actionFade="Action bars on mouseover",tradeLog="Trade log",targetAlert="Targeted alert",alertStack="Alert stack",sapTracker="Sap tracker",friendMarks="Marked group players"}
+local areaNames={fps="FPS counter",fonts="Fonts",unitColors="Unit frames",iconStyles="Skins",chat="Chat",system="System settings",customKeybinds="Mouse-wheel casting",customFonts="Your font files",lootRoll="Loot rolls",tooltip="Tooltip",buffReminder="Buff reminders",customMacros="Your macros",flightTimer="Flight timer",leveling="Leveling stats",dispelGlow="Dispel glow",actionMacros="Macro places",rareAlert="Rare alerts",threat="Threat meter",fireAlert="Fire alert",smartKey="Smart key",totems="Totems",movers="Element positions",queueTimer="Battleground timer",trinkets="Trinket menu",autoRelease="Auto release",personal="Game resource bars",interrupts="Interrupt bar",thanks="Thanks",moveWindows="Game window places",bags="Bags",enemies="Enemy alerts",diminish="Diminishing returns",enemyCooldowns="Enemy cooldowns",actionFade="Action bars on mouseover",tradeLog="Trade log",targetAlert="Targeted alert",alertStack="Alert stack",sapTracker="Sap tracker",friendMarks="Marked group players",spellMarks="Spell marks",smartAlerts="Smart alerts"}
 function Profiles:ValidateImport(data)
     if type(data)~="table" then return nil,"Invalid or unsupported profile." end
     local result=self:StrictImport(data)
@@ -1414,6 +1414,20 @@ function Profiles:StrictImport(data)
     if not check(result.alertStack,{grow="string",size="number",x="number",y="number",members="table"}) then return nil,"Invalid alert stack settings." end
     if not check(result.sapTracker,{enabled="boolean",sound="boolean",size="number",x="number",y="number",autoMark="boolean",mark1="number",mark2="number"}) then return nil,"Invalid Sap tracker settings." end
     if not check(result.friendMarks,{enabled="boolean",onJoin="boolean",onInvite="boolean",onTrade="boolean",shareGroup="boolean",shareGuild="boolean",others="boolean",tooltip="boolean",sound="boolean",x="number",y="number"}) then return nil,"Invalid marked group player settings." end
+    if not check(result.spellMarks,{enabled="boolean",marks="table",hide="table",ask="boolean",asked="table",fade="boolean",showFixed="table"}) then return nil,"Invalid spell mark settings." end
+    if type(result.spellMarks)=="table" and type(result.spellMarks.marks)=="table" then
+        for class,list in pairs(result.spellMarks.marks) do
+            if type(class)~="string" or type(list)~="table" then return nil,"Invalid spell mark settings." end
+            for _,m in pairs(list) do
+                if type(m)~="table" or type(m.spell)~="string" or not check(m,{spell="string",watch="string",id="number",unit="string",when="string",secs="number",show="string",style="string",strength="string",color="table",pulse="boolean",on="boolean"}) then return nil,"Invalid spell mark." end
+                for i=1,3 do local v=m.color and m.color[i]; if v~=nil and (type(v)~="number" or v<0 or v>1) then return nil,"Invalid spell mark color." end end
+            end
+        end
+    end
+    if type(result.spellMarks)=="table" and type(result.spellMarks.hide)=="table" then
+        for k,v in pairs(result.spellMarks.hide) do if type(k)~="string" or type(v)~="boolean" then return nil,"Invalid spell mark settings." end end
+    end
+    if not check(result.smartAlerts,{enabled="boolean",argent="boolean",onyxia="boolean",plague="boolean",swapBack="boolean",sound="boolean",size="number",x="number",y="number"}) then return nil,"Invalid smart alert settings." end
     if not check(result.personal,{order="table",text="table",preview="table"}) then return nil,"Invalid personal resource settings." end
     if not check(result.interrupts,{enabled="boolean",when="string",self="boolean",solo="boolean",say="boolean",sayChat="string",sayWhen="table",sayIn="string",sayOnlyHit="boolean",sayText="string",width="number",size="number",x="number",y="number",dock="string",grow="string",rows="number"}) then return nil,"Invalid interrupt bar settings." end
     if not check(result.thanks,{enabled="boolean",group="boolean"}) then return nil,"Invalid thanks settings." end
@@ -1432,10 +1446,11 @@ function Profiles:StrictImport(data)
             end
         end
     end
-    if not check(result.trinkets,{enabled="boolean",vertical="boolean",numbers="boolean",mouseover="boolean",hideEmpty="boolean",size="number",x="number",y="number",locked="boolean"}) then return nil,"Invalid trinket menu settings." end
+    if not check(result.trinkets,{enabled="boolean",vertical="boolean",numbers="boolean",mouseover="boolean",hideEmpty="boolean",size="number",x="number",y="number",locked="boolean",slots="table"}) then return nil,"Invalid trinket menu settings." end
+    if result.trinkets and result.trinkets.slots then for _,v in pairs(result.trinkets.slots) do if type(v)~="number" or v<1 or v>19 then return nil,"Invalid trinket menu slots." end end end
     if not check(result.tradeLog,{enabled="boolean",button="boolean"}) then return nil,"Invalid trade log settings." end
     if not check(result.targetAlert,{enabled="boolean",sound="boolean",names="boolean",background="boolean",flash="boolean",color="string",where="string",again="number",size="number",x="number",y="number"}) then return nil,"Invalid targeted alert settings." end
-    if not check(result.bags,{skipBank="boolean",rows="boolean",gold="boolean",view="boolean",counts="boolean",locked="boolean",buttons="boolean",countSplit="boolean",countSelf="boolean",countGuild="boolean",countShift="boolean",countSpacer="boolean",countFullNames="boolean",fullNamesOn="boolean",countStyle="string",countPlace="string",bagX="number",bagY="number",bankX="number",bankY="number",order="string",insert="string",cleanup="string"}) then return nil,"Invalid bag settings." end
+    if not check(result.bags,{countRecipes="boolean",skipBank="boolean",rows="boolean",gold="boolean",view="boolean",counts="boolean",locked="boolean",buttons="boolean",countSplit="boolean",countSelf="boolean",countGuild="boolean",countShift="boolean",countSpacer="boolean",countFullNames="boolean",fullNamesOn="boolean",countStyle="string",countPlace="string",bagX="number",bagY="number",bankX="number",bankY="number",order="string",insert="string",cleanup="string"}) then return nil,"Invalid bag settings." end
     if not check(result.enemies,{kd="boolean",stealth="boolean",fade="boolean",marks="boolean",nearby="boolean",instances="boolean",sound="boolean",flash="boolean",markTooltip="boolean",size="number",nearSize="number",nearTime="number",x="number",y="number",nearX="number",nearY="number",nearDock="string",nearCollapsed="boolean",nearShowEmpty="boolean",nearAlong="number",nearCorner="string",nearRows="number",nearFade="boolean",statsSort="string",shareGuild="boolean",shareFriends="boolean",shared="boolean"}) then return nil,"Invalid enemy alert settings." end
     if not check(result.flightTimer,{enabled="boolean",font="string",size="number",outline="string",color="table",x="number",y="number",bar="boolean",classColor="boolean"}) then return nil,"Invalid flight timer settings." end
     if not check(result.lootRoll,{x="number",y="number",custom="boolean"}) then return nil,"Invalid loot-roll position." end
@@ -1507,7 +1522,7 @@ function Profiles:StrictImport(data)
         if type(entry)~="table" or type(entry.key)~="string" or not FT.modules.Tooltip.partLabels[entry.key] or (entry.show~=nil and type(entry.show)~="boolean") or (entry.join~=nil and type(entry.join)~="boolean") then return nil,"Invalid tooltip layout." end
     end
     if type(result.system)=="table" and result.system.objectives~=nil and result.system.objectives~="collapsed" and result.system.objectives~="open" and result.system.objectives~="hidden" then result.system.objectives=nil end
-    if not check(result.threat,{enabled="boolean",show="string",rows="number",collapsed="boolean",x="number",y="number",text="boolean",font="string",size="number",outline="string",background="boolean",backgroundColor="table",backgroundAlpha="number",textX="number",textY="number",width="number",height="number",locked="boolean",grip="string",where="string"}) then return nil,"Invalid threat settings." end
+    if not check(result.threat,{rate="number",enabled="boolean",show="string",rows="number",collapsed="boolean",x="number",y="number",text="boolean",font="string",size="number",outline="string",background="boolean",backgroundColor="table",backgroundAlpha="number",textX="number",textY="number",width="number",height="number",locked="boolean",grip="string",where="string"}) then return nil,"Invalid threat settings." end
     local cooldowns=nil; if type(result.buffReminder)=="table" then cooldowns=result.buffReminder.cooldowns end
     if cooldowns~=nil then
         if type(cooldowns)~="table" or not check(cooldowns,{enabled="boolean",sound="boolean",tough="boolean",pulls="boolean",defensive="boolean",leveling="boolean",chosen="table",roles="table"}) then return nil,"Invalid cooldown reminders." end
@@ -1555,14 +1570,14 @@ function Profiles:StrictImport(data)
     end
     if result.iconStyles then
         local function skin(pref)
-            if type(pref)~="table" or not check(pref,{preset="string",opacity="number",shadow="boolean",shadowSize="number",shadowStrength="number",thickness="number",borderOpacity="number",slotOpacity="number",slotColor="table",hideSlotArt="boolean",darkParchment="boolean",barStyle="string",rares="boolean",elites="boolean",color="table",borderColor="table"}) then return false end
+            if type(pref)~="table" or not check(pref,{preset="string",opacity="number",shadow="boolean",shadowSize="number",shadowStrength="number",thickness="number",borderOpacity="number",slotOpacity="number",slotColor="table",hideSlotArt="boolean",darkParchment="boolean",round="string",barStyle="string",rares="boolean",elites="boolean",color="table",borderColor="table"}) then return false end
             for _,field in ipairs({"color","borderColor"}) do
                 if pref[field] then for i=1,3 do if type(pref[field][i])~="number" or pref[field][i]<0 or pref[field][i]>1 then return false end end end
             end
             return true
         end
         local root=result.iconStyles
-        if not skin(root) or not check(root,{actions="boolean",buffs="boolean",stances="boolean",areas="table",minimap="boolean",micro="boolean",bags="boolean",player="boolean",target="boolean",tot="boolean",focus="boolean",focustarget="boolean",xp="boolean",pet="boolean",party="boolean",personal="boolean",castbar="boolean",swing="boolean",tooltip="boolean",dialogs="boolean",gameWindows="boolean",calendar="boolean",trinkets="boolean",nearby="boolean",enemyAlert="boolean",bgTimer="boolean",skinSeparate="table"}) then return nil,"Invalid skin settings." end
+        if not skin(root) or not check(root,{actions="boolean",buffs="boolean",stances="boolean",areas="table",minimap="boolean",micro="boolean",bags="boolean",player="boolean",target="boolean",tot="boolean",focus="boolean",focustarget="boolean",xp="boolean",pet="boolean",party="boolean",raid="boolean",personal="boolean",castbar="boolean",swing="boolean",tooltip="boolean",dialogs="boolean",gameWindows="boolean",calendar="boolean",trinkets="boolean",nearby="boolean",enemyAlert="boolean",bgTimer="boolean",skinSeparate="table"}) then return nil,"Invalid skin settings." end
         for key,pref in pairs(root.areas or {}) do if type(key)~="string" or not skin(pref) then return nil,"Invalid skin area." end end
         for key,on in pairs(root.skinSeparate or {}) do if type(key)~="string" or type(on)~="boolean" then return nil,"Invalid skin settings." end end
     end

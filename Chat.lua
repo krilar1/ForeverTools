@@ -42,7 +42,17 @@ local function plainText(text,colors)
     text=text:gsub("|T.-|t",""):gsub("|A.-|a","")
     if not colors then text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn.-:",""):gsub("|r","") end
     text=text:gsub("|H.-|h(.-)|h","%1"):gsub("|K.-|k","?"):gsub("|n","\n")
+    -- The game's "1 |4player:players;": the word that fits the number.
+    text=text:gsub("(%d+)(%s*)|4([^:;|]*):([^;|]*);",function(n,space,one,many) return n..space..(tonumber(n)==1 and one or many) end)
+    text=text:gsub("|4([^:;|]*):([^;|]*);","%2")
     return text
+end
+-- The line's own chat color (pink whispers, orange party and so on).
+local function colored(text,r,g,b)
+    if hidden(r) or hidden(g) or hidden(b) or type(r)~="number" or type(g)~="number" or type(b)~="number" then return text end
+    local code=string.format("|cff%02x%02x%02x",math.floor(math.max(0,math.min(1,r))*255+.5),math.floor(math.max(0,math.min(1,g))*255+.5),math.floor(math.max(0,math.min(1,b))*255+.5))
+    -- Parts with their own color (names, links) keep it; the rest goes back to the line's color.
+    return code..text:gsub("|r","|r"..code).."|r"
 end
 function Chat:CopyText(frame,colors)
     frame=frame or SELECTED_CHAT_FRAME or ChatFrame1
@@ -63,8 +73,11 @@ function Chat:CopyText(frame,colors)
         return "|cff9d9d9d["..date(seconds and "%H:%M:%S" or "%H:%M",math.floor(nowClock-(nowUp-at)+.5)).."]|r "
     end
     for i=1,count do
-        local ok,text=pcall(frame.GetMessageInfo,frame,i)
-        if ok and type(text)=="string" and not hidden(text) then lines[#lines+1]=stamp(i)..plainText(text,colors)
+        local ok,text,r,g,b=pcall(frame.GetMessageInfo,frame,i)
+        if ok and type(text)=="string" and not hidden(text) then
+            local line=plainText(text,colors)
+            if colors then line=colored(line,r,g,b) end
+            lines[#lines+1]=stamp(i)..line
         elseif ok and text~=nil then lines[#lines+1]=stamp(i).."(hidden by the game in this fight)" end
     end
     return table.concat(lines,"\n")
@@ -75,7 +88,9 @@ function Chat:CopyTime()
     if s.copyTime~="off" and s.copyTime~="hm" and s.copyTime~="hms" then s.copyTime=s.copySeconds==false and "hm" or "hms" end
     return s.copyTime
 end
-function Chat:OpenCopy(frame)
+-- earlier: the lines kept from earlier today (Keep chat after reload) for
+-- that chat window, instead of what the window shows now.
+function Chat:OpenCopy(frame,earlier)
     local w=self.copyWindow
     if not w then
         w=CreateFrame("Frame","ForeverToolsChatCopy",UIParent); w:SetSize(620,420); w:SetPoint("CENTER")
@@ -120,8 +135,10 @@ function Chat:OpenCopy(frame)
     w.frame=frame
     local mode=self:CopyTime()
     w.seconds.label:SetText("Time: "..({off="Off",hm="21:17",hms="21:17:05"})[mode]); FT:SetSelected(w.seconds,mode~="off")
+    w.seconds:SetShown(not earlier)
+    w.title:SetText(earlier and "Chat from earlier today" or "Copy chat")
     -- The chat's own colors (class-colored names and the like).
-    w.text=self:CopyText(frame,true)
+    w.text=earlier and self:EarlierText(frame) or self:CopyText(frame,true)
     w.box:SetText(w.text); w.box:ClearFocus()
     w:Show()
     -- Start at the newest line, like the chat.
@@ -136,7 +153,29 @@ function Chat:CopyButton(frame,i)
     b:SetScript("OnClick",function() Chat:OpenCopy(frame) end)
     FT:Tooltip(b,"Copy chat","Copy this chat window's text. Also /ft copy.")
     frame.ftCopy=b
+    -- Chat from earlier today (Keep chat after reload): its own window, so
+    -- the chat window only holds the game's own lines.
+    local e=CreateFrame("Button",nil,frame); e:SetSize(20,20); e:SetPoint("RIGHT",b,"LEFT",-3,0); e:SetFrameLevel(frame:GetFrameLevel()+5)
+    e.icon=e:CreateTexture(nil,"ARTWORK"); e.icon:SetAllPoints(); e.icon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01"); FT:RoundIcon(e.icon)
+    local ehi=e:CreateTexture(nil,"HIGHLIGHT"); ehi:SetAllPoints(); ehi:SetColorTexture(1,1,1,.15)
+    e:SetScript("OnClick",function() Chat:OpenCopy(frame,true) end)
+    FT:Tooltip(e,"Chat from earlier today",function() local n=#(Chat:EarlierLines(frame) or {}); return n.." line"..(n==1 and "" or "s").." from before this /reload or log in. Also /ft earlier." end)
+    e:SetShown(#(self:EarlierLines(frame) or {})>0)
+    frame.ftEarlier=e
     return b
+end
+-- Lines kept from earlier today for a chat window (nil: none).
+function Chat:EarlierLines(frame)
+    if not self.earlier or not frame then return nil end
+    for i=1,(NUM_CHAT_WINDOWS or 10) do if _G["ChatFrame"..i]==frame then return self.earlier[i] end end
+end
+function Chat:EarlierText(frame)
+    local out={}
+    for _,line in ipairs(self:EarlierLines(frame) or {}) do
+        if type(line)=="table" and type(line[1])=="string" then out[#out+1]=colored(plainText(line[1],true),line[2],line[3],line[4]) end
+    end
+    if #out==0 then return "Nothing kept from earlier today for this chat window." end
+    return table.concat(out,"\n")
 end
 function Chat:Track(object,key,owner,cluster)
     if not object or not object.SetAlpha then return end
@@ -251,6 +290,7 @@ function Chat:Apply()
         self:Track(_G[name.."ScrollBar"],"icons",frame)
         if frame then self:Track(frame.ScrollBar,"icons",frame); self:Track(frame.ScrollToBottomButton,"icons",frame) end
         if frame then self:Track(self:CopyButton(frame,i),"copy",frame) end
+        if frame and frame.ftEarlier then self:Track(frame.ftEarlier,"copy",frame) end
         local box=_G[name.."EditBox"]
         -- Only artwork is hidden. The edit box, focus, typed text and Enter work normally.
         for _,suffix in ipairs({"Left","Mid","Right","FocusLeft","FocusMid","FocusRight"}) do self:Track(_G[name.."EditBox"..suffix],"input",box) end
@@ -354,7 +394,7 @@ function Chat:Open()
             if st.history then self.restored=true end
             self:ApplyHistory(); self:Refresh()
         end)
-        FT:Tooltip(self.history,"Keep chat after reload","Today's chat comes back after a /reload or logging in again: up to 250 lines per chat window, for this character. From the next day it starts fresh. The combat log is not kept.")
+        FT:Tooltip(self.history,"Keep chat after reload","Today's chat is kept over a /reload or logging in again: up to 250 lines per chat window, for this character. Open it with the clock button on the chat window (or /ft earlier). From the next day it starts fresh. The combat log is not kept.")
     end
     self:Apply(); self.frame:Show()
 end
@@ -533,7 +573,7 @@ function Chat:HistoryStore()
 end
 local function keptFrame(i) local frame=_G["ChatFrame"..i]; if frame and frame~=COMBATLOG and i~=2 then return frame end end
 function Chat:Remember(i,text,r,g,b)
-    if self.restoring or not self:Settings().history then return end
+    if not self:Settings().history then return end
     if hidden(text) or type(text)~="string" or text=="" or text:find("|K",1,true) then return end
     if hidden(r,g,b) then r,g,b=nil,nil,nil end
     local store=self.historyStore; if not store or store.day~=today() then store=self:HistoryStore(); self.historyStore=store end
@@ -553,22 +593,24 @@ function Chat:ApplyHistory()
     end
     if not on then self.historyStore=nil end
 end
--- Put today's lines back, once per login, before anything new is kept.
+-- Today's lines so far, once per login, before anything new is kept: shown
+-- in their own window (the clock button on each chat window, /ft earlier),
+-- never put back in the chat window. Lines an addon adds there are "tainted":
+-- when you report a player, the game's clean-up of their lines then errors
+-- on the game's own hidden line IDs (1.14.0).
 function Chat:RestoreHistory()
     if self.restored or not self:Settings().history then return end
     self.restored=true
     local store=self:HistoryStore(); if not store then return end
     self.historyStore=store
-    self.restoring=true
+    self.earlier={}
     for i,list in pairs(store.frames) do
-        local frame=type(i)=="number" and keptFrame(i)
-        if frame and type(list)=="table" and #list>0 then
-            frame:AddMessage("|cff8a7f6a— Chat from earlier today —|r")
-            for _,line in ipairs(list) do if type(line)=="table" and type(line[1])=="string" then pcall(frame.AddMessage,frame,line[1],line[2],line[3],line[4]) end end
-            frame:AddMessage("|cff8a7f6a— Now —|r")
+        if type(i)=="number" and keptFrame(i) and type(list)=="table" and #list>0 then
+            local copy={}; for n,line in ipairs(list) do copy[n]=line end
+            self.earlier[i]=copy
+            local frame=keptFrame(i); if frame.ftEarlier then frame.ftEarlier:SetShown(true) end
         end
     end
-    self.restoring=false
 end
 local historyEvents=CreateFrame("Frame")
 historyEvents:RegisterEvent("PLAYER_LOGIN")

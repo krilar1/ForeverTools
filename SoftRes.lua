@@ -302,13 +302,33 @@ local function rollButton(parent)
     b:SetScript("OnLeave",function() GameTooltip:Hide() end)
     return b
 end
+-- Only in real raids (20 and 40 players): not in UBRS, LBRS or dungeons.
+function SR:RealRaid()
+    local okI,inside,kind=pcall(IsInInstance)
+    if not (okI and inside and kind=="raid") then return false end
+    local ok,_,_,_,_,maxPlayers=pcall(GetInstanceInfo)
+    return ok and plain(maxPlayers) and type(maxPlayers)=="number" and maxPlayers>=20
+end
+-- The announce and roll buttons: only for the master looter.
+function SR:IAmLooter()
+    local R=FT.SoftResRoll; if not R then return false end
+    if R.demo then return true end
+    local ml=R:MasterLooter()
+    local mine=UnitName and UnitName("player")
+    return type(ml)=="string" and plain(mine) and type(mine)=="string" and ml:lower()==mine:gsub("%-.*",""):lower()
+end
+-- Reserves on the loot window: in real raids (or the /ft srtest demo).
+function SR:LootShown()
+    local R=FT.SoftResRoll
+    return (R and R.demo) or self:RealRaid()
+end
 function SR:PaintRow(row,slot)
     local line=row.ftSRLine
     local link=slot and GetLootSlotLink and GetLootSlotLink(slot)
     local id=plain(link) and itemID(link)
     local quality
     if id and GetLootSlotInfo then local ok,_,_,_,_,q=pcall(GetLootSlotInfo,slot); if ok and plain(q) then quality=q end end
-    local say=id and self:Describe(id,quality)
+    local say=id and self.lootOn and self:Describe(id,quality)
     if not say then
         if line then line:Hide(); row.ftSRButton:Hide(); row.ftSRRoll:Hide() end
         return false
@@ -326,14 +346,15 @@ function SR:PaintRow(row,slot)
     line:SetText(say); line:Show()
     local b=row.ftSRButton
     b.link,b.itemID=link,id
-    b:ClearAllPoints(); b:SetPoint("RIGHT",row,"RIGHT",-4,0); b:Show()
+    b:ClearAllPoints(); b:SetPoint("RIGHT",row,"RIGHT",-4,0); b:SetShown(self.looter)
     local d=row.ftSRRoll
     d.link,d.itemID,d.slot=link,id,slot
-    d:ClearAllPoints(); d:SetPoint("RIGHT",b,"LEFT",-4,0); d:Show()
+    d:ClearAllPoints(); d:SetPoint("RIGHT",b,"LEFT",-4,0); d:SetShown(self.looter)
     return true
 end
 function SR:PaintLoot()
     if not LootFrame or not LootFrame:IsShown() then if self.lootPanel then self.lootPanel:Hide() end; return end
+    self.lootOn=self:LootShown(); self.looter=self.lootOn and self:IAmLooter()
     local rows=self:LootRows()
     for _,row in ipairs(rows) do self:PaintRow(row,slotOf(row)) end
     -- No rows we can read: a small list beside the loot window.
@@ -341,7 +362,7 @@ function SR:PaintLoot()
 end
 function SR:PaintPanel()
     local items={}
-    if self:Enabled() and self:Active() then
+    if self:Enabled() and self:Active() and self.lootOn then
         for slot=1,(GetNumLootItems and GetNumLootItems() or 0) do
             local link=GetLootSlotLink and GetLootSlotLink(slot)
             local id=plain(link) and itemID(link)
@@ -367,7 +388,8 @@ function SR:PaintPanel()
             r.button=announceButton(r); r.button:SetPoint("RIGHT",0,0)
             r.roll=rollButton(r); r.roll:SetPoint("RIGHT",r.button,"LEFT",-4,0)
         end
-        r.item:SetText(it.link); r.say:SetText(it.say); r.button.link,r.button.itemID=it.link,it.id; r.roll.link,r.roll.itemID,r.roll.slot=it.link,it.id,it.slot; r:Show()
+        r.item:SetText(it.link); r.say:SetText(it.say); r.button.link,r.button.itemID=it.link,it.id; r.roll.link,r.roll.itemID,r.roll.slot=it.link,it.id,it.slot
+        r.button:SetShown(self.looter); r.roll:SetShown(self.looter); r:Show()
     end
     for i=#items+1,#p.rows do p.rows[i]:Hide() end
     p:SetSize(276,16+#items*36); p:Show()
@@ -456,7 +478,7 @@ boot:SetScript("OnEvent",function()
     if not FT.dbReady then return end
     SR:Prune(); SR:Rebuild(); SR:Apply()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item~=nil then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,function(tip,data) pcall(SR.TooltipLine,SR,tip,data) end)
+        FT:AddItemPostCall(function(tip,data) pcall(SR.TooltipLine,SR,tip,data) end)
     else
         for _,tip in ipairs({GameTooltip or false,ItemRefTooltip or false}) do
             if tip and tip.HookScript then pcall(tip.HookScript,tip,"OnTooltipSetItem",function(owner) pcall(SR.TooltipLine,SR,owner) end) end

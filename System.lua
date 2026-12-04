@@ -208,8 +208,8 @@ function System:SetLogging(on,why)
     end
     pcall(LoggingCombat,on)
     FT.db.combatLogAuto=(on and why=="auto") or nil
-    if on then say("Logging on. Saves to _forever_\\Logs\\WoWCombatLog.")
-    else say("Logging off.") end
+    if on then say("Combat logging enabled. Saves to _forever_\\Logs\\WoWCombatLog.")
+    else say("Combat logging disabled.") end
 end
 function System:ApplyCombatLog()
     local s=self:Settings()
@@ -398,6 +398,8 @@ local pages={
     {key="SystemKeybinds",sections={{"Keybinds","quickKeybind"},{"Action bars","actionFade"}},title="Keybind tools and action bars",hint="Bind by hovering, short key text, earlier keybinds back, and action bars on mouseover.",items={
         {"quickKeybind","Quick keybind mode (/kb)","keybind","Hover an action button and press a key to bind it. Esc unbinds. Also /kb."},
         {"shortKeys","Short key text","keybind","The key on your action buttons, short: S1 for Shift-1, C6 for Ctrl-6, M5 for mouse button 5, SM5 for Shift + mouse button 5, WU for mouse wheel up."},
+        {"hideKeys","Hide key text","keybind","Hide the key on your action buttons (1, S1, M5...). The keys still work."},
+        {"hideMacroNames","Hide macro names","INV_Misc_Note_01","Hide the name under macros on your action buttons."},
         {"keyX","Key text left / right","keybind","Slide the key text on your action buttons left or right, a point at a time."},
         {"keyY","Key text up / down","keybind","Slide the key text on your action buttons up or down, a point at a time."},
         {"backups","Backups and restore","profiles","Put back earlier keybinds, action bars and spell binds, or save a copy now. Hover one to see what it restores."},
@@ -405,7 +407,7 @@ local pages={
     }},
 }
 System.pages=pages
-local toggles={trackSwitchStill=true,auraCountdown=true,buffMinutes=true,buffTipTime=true,poisedGlow=true,poisedAlways=true,poisedPreview=true,gameMenuButton=true,versionCheck=true,minimapTarget=true,hiddenUIHint=true,fastLoot=true,welcome=true,whatsNew=true,minimap=true,coordinates=true,minimapIcons=true,autoRole=true,shortKeys=true,lootMove=true,autoSell=true,autoRepair=true,guildRepair=true,mailAlts=true,mailGold=true,sellWhite=true,scriptErrors=true,deathGlow=true,hideErrors=true,errorsInCombat=true,quietNoControl=true,mapTransport=true,mapDungeons=true,mapFlights=true,mapGatherMate=true,stealthShade=true,stealthDrift=true,stealthPreview=true,combatLog=true,combatLogDungeons=true,combatLogNow=true,layerSwapOff=true,quietLogin=true}
+local toggles={trackSwitchStill=true,auraCountdown=true,buffMinutes=true,buffTipTime=true,poisedGlow=true,poisedAlways=true,poisedPreview=true,gameMenuButton=true,versionCheck=true,minimapTarget=true,hiddenUIHint=true,fastLoot=true,welcome=true,whatsNew=true,minimap=true,coordinates=true,minimapIcons=true,autoRole=true,shortKeys=true,hideKeys=true,hideMacroNames=true,lootMove=true,autoSell=true,autoRepair=true,guildRepair=true,mailAlts=true,mailGold=true,sellWhite=true,scriptErrors=true,deathGlow=true,hideErrors=true,errorsInCombat=true,quietNoControl=true,mapTransport=true,mapDungeons=true,mapFlights=true,mapGatherMate=true,stealthShade=true,stealthDrift=true,stealthPreview=true,combatLog=true,combatLogDungeons=true,combatLogNow=true,layerSwapOff=true,quietLogin=true}
 -- Switches that are the game's own settings: read and written directly,
 -- never stored by ForeverTools. "Unavailable" when the game has no such setting.
 local gameOptions={scriptErrors="scriptErrors",deathGlow="ffxDeath"}
@@ -458,7 +460,7 @@ function System:Values()
     if coords==nil then coords=not getter or getter("minimapShowPlayerCoords")=="1" end
     return {welcome=FT.db.welcome==true,whatsNew=s.hideWhatsNew~=true,minimap=FT.db.minimapEnabled~=false,coordinates=coords,
         minimapTarget=select(2,self:TargetTracking())==true,minimapIcons=s.minimapIcons==true,lootMove=FT.modules.LootRoll.moving==true,scriptErrors=gameOption("scriptErrors")=="1",deathGlow=gameOption("ffxDeath")~="0",
-        hiddenUIHint=s.hiddenUIHint==true,poisedGlow=s.poisedGlow==true,poisedAlways=s.poisedAlways==true,poisedPreview=FT.PowerGlow and FT.PowerGlow.preview==true,autoRole=s.autoRole==true,shortKeys=s.shortKeys==true,fastLoot=s.fastLoot==true,autoSell=s.autoSell==true,sellWhite=s.sellWhite==true,autoRepair=s.autoRepair==true,guildRepair=s.guildRepair==true,mailAlts=s.mailAlts==true,mailGold=s.mailGold==true,
+        hiddenUIHint=s.hiddenUIHint==true,poisedGlow=s.poisedGlow==true,poisedAlways=s.poisedAlways==true,poisedPreview=FT.PowerGlow and FT.PowerGlow.preview==true,autoRole=s.autoRole==true,shortKeys=s.shortKeys==true,hideKeys=s.hideKeys==true,hideMacroNames=s.hideMacroNames==true,fastLoot=s.fastLoot==true,autoSell=s.autoSell==true,sellWhite=s.sellWhite==true,autoRepair=s.autoRepair==true,guildRepair=s.guildRepair==true,mailAlts=s.mailAlts==true,mailGold=s.mailGold==true,
         hideErrors=s.hideErrors==true,errorsInCombat=s.errorsInCombat==true,quietNoControl=s.quietNoControl~=false,versionCheck=s.versionCheck~=false,gameMenuButton=s.gameMenuButton~=false,mapTransport=s.mapTransport==true,mapDungeons=s.mapDungeons==true,mapFlights=s.mapFlights==true,mapGatherMate=s.mapGatherMate~=false,stealthShade=s.stealthShade==true,stealthDrift=s.stealthDrift~=false,stealthPreview=FT.StealthShade and FT.StealthShade.preview==true,
         combatLog=s.combatLog==true,combatLogDungeons=s.combatLogDungeons==true,combatLogNow=self:Logging(),
         layerSwapOff=s.layerSwapOff==true,quietLogin=s.quietLogin~=false,
@@ -509,8 +511,14 @@ function System:Refresh()
         if key=="trackSwitch" then
             local T=FT.modules.TrackSwitch
             local mode=values.trackSwitch
-            local text=({off="Off",swap="Switch between both",herbs="Keep Find Herbs on",minerals="Keep Find Minerals on"})[mode] or "Off"
-            if mode~="off" and T and not T:Known(mode) then text=text.." (spell not known)" end
+            local names={off="Off",swap="Switch between both",herbs="Keep Find Herbs on",minerals="Keep Find Minerals on"}
+            local text=names[mode] or "Off"
+            -- Shared by all characters: say what it does on this one.
+            if mode~="off" and T then
+                local now=T:Effective(mode)
+                if not now then text=text.." (no herbs or mining here)"
+                elseif now~=mode then text=text.." (here: "..(now=="herbs" and "Find Herbs" or "Find Minerals")..")" end
+            end
             button.label:SetText(button.title..": "..text)
         end
         if key=="errorsInCombat" then button:SetAlpha(values.hideErrors and 1 or .45) end
@@ -760,7 +768,7 @@ local function buildPage(page)
                         function() return FT.StealthShade:Settings().stealthStrength end,
                         function(value) local st=System:Settings(); st.stealthStrength=value; st.stealthShade=true; System:Apply(); System:Refresh() end)
                 elseif key=="trackSwitch" then
-                    FT:MakeChoice(b,{{"off","Off","Leave the minimap tracking alone."},{"swap","Switch between both","Find Herbs and Find Minerals take turns while you travel."},{"herbs","Keep Find Herbs on","Turned back on whenever it's off, for example after you die."},{"minerals","Keep Find Minerals on","Turned back on whenever it's off, for example after you die."}},
+                    FT:MakeChoice(b,{{"off","Off","Leave the minimap tracking alone.","Spell_ChargeNegative"},{"swap","Switch between both","Find Herbs and Find Minerals take turns while you travel. A character with only one keeps that one on.","INV_Misc_PocketWatch_01"},{"herbs","Keep Find Herbs on","Turned back on whenever it's off, for example after you die. A character with mining only keeps Find Minerals on.","INV_Misc_Flower_02"},{"minerals","Keep Find Minerals on","Turned back on whenever it's off, for example after you die. A character with herbalism only keeps Find Herbs on.","INV_Ore_Copper_01"}},
                         function() return FT.modules.TrackSwitch and FT.modules.TrackSwitch:Mode() or "off" end,
                         function(value) local st=System:Settings(); st.trackMode=value; st.trackSwitch=nil; System:Apply() end)
                 elseif key=="trackSwitchEvery" then
@@ -1623,7 +1631,7 @@ events:SetScript("OnEvent",function()
         for _,kind in ipairs({"Item","Quest","Achievement"}) do
             local dataType=Enum.TooltipDataType[kind]
             local label=kind
-            if dataType then TooltipDataProcessor.AddTooltipPostCall(dataType,function(tip,data)
+            local post=function(tip,data)
                 if not System:Settings().spellID then return end
                 local id
                 if usable(data) then local okD,v=pcall(function() return data.id end); if okD then id=v end end
@@ -1638,7 +1646,10 @@ events:SetScript("OnEvent",function()
                 end
                 if not usable(id) then return end
                 System:SpellID(tip,id,label,true)
-            end) end
+            end
+            if dataType then
+                if label=="Item" then FT:AddItemPostCall(post) else TooltipDataProcessor.AddTooltipPostCall(dataType,post) end
+            end
         end
         if Enum.TooltipDataType.Spell then
             TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell,function(tip,data)
@@ -1730,7 +1741,7 @@ function System:ObserveGroupRole(event)
         print("|cff4fc3f7ForeverTools|r: Feral can tank or deal damage. You'll be asked in the dungeon.")
         self:CheckFeralPrompt()
     elseif role then
-        if self:SetOwnRole(role) then print("|cff4fc3f7ForeverTools|r: role set to "..names[role]..(from=="class" and " (from your class)." or " (from your talents)."))
+        if self:SetOwnRole(role) then print("|cff4fc3f7ForeverTools|r: role set to "..names[role]..(from=="class" and "." or " (from your talents)."))
         else print("|cff4fc3f7ForeverTools|r: role not set (the game didn't allow it). Set it from your portrait's menu.") end
     else
         print("|cff4fc3f7ForeverTools|r: role not set. Set it from your portrait's menu.")
@@ -1746,7 +1757,7 @@ function System:FillEmptyRole()
     local role,reason,from=self:SuggestedRole()
     if reason=="FERAL" then self.feralPending=true; self:CheckFeralPrompt(); return end
     if role and self:SetOwnRole(role) then
-        print("|cff4fc3f7ForeverTools|r: role set to "..(({TANK="Tank",HEALER="Healer",DAMAGER="Damage"})[role])..(from=="class" and " (from your class)." or " (from your talents)."))
+        print("|cff4fc3f7ForeverTools|r: role set to "..(({TANK="Tank",HEALER="Healer",DAMAGER="Damage"})[role])..(from=="class" and "." or " (from your talents)."))
     end
 end
 -- Never attempt a protected role setter: pcall alone cannot prevent a
@@ -1828,7 +1839,7 @@ function System:RoleOnEntering()
     local role,reason,from=self:SuggestedRole()
     if reason=="FERAL" then self.feralPending=true
     elseif role and self:SetOwnRole(role) then
-        print("|cff4fc3f7ForeverTools|r: role set to "..(({TANK="Tank",HEALER="Healer",DAMAGER="Damage"})[role])..(from=="class" and " (from your class)." or " (from your talents)."))
+        print("|cff4fc3f7ForeverTools|r: role set to "..(({TANK="Tank",HEALER="Healer",DAMAGER="Damage"})[role])..(from=="class" and "." or " (from your talents)."))
     end
 end
 

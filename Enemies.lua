@@ -25,11 +25,39 @@ local STEALTH_IDS={[1784]=1,[1785]=1,[1786]=1,[1787]=1,[1856]=1,[1857]=1,[11327]
 local STEALTH_NAMES={Stealth=true,Prowl=true,Vanish=true,Shadowmeld=true}
 local SHADOWMELD_IDS={[20580]=1,[58984]=1}
 local STEALTHY={ROGUE=true,DRUID=true}
--- Only stealth classes count; Shadowmeld counts for anyone.
+-- Whose spell it is: Stealth and Vanish are rogues', Prowl is druids',
+-- Shadowmeld anyone's. A druid with a "Stealth" buff or cast (not Prowl)
+-- is not in stealth (1.14.0: a druid in plain view gave a Stealth alert).
+local OWNER={[1784]="ROGUE",[1785]="ROGUE",[1786]="ROGUE",[1787]="ROGUE",[1856]="ROGUE",[1857]="ROGUE",[11327]="ROGUE",[11329]="ROGUE",
+    [5215]="DRUID",[6783]="DRUID",[9913]="DRUID",[20580]="ANY",[58984]="ANY"}
+local NAME_OWNER={Stealth="ROGUE",Vanish="ROGUE",Prowl="DRUID",Shadowmeld="ANY"}
+local function ownerOf(id,name)
+    if plain(id) and OWNER[id] then return OWNER[id] end
+    if plain(name) and type(name)=="string" then
+        if NAME_OWNER[name] then return NAME_OWNER[name] end
+        -- Other game languages: the name of a known spell.
+        local E=FT.Enemies
+        if E and E.ownerNames==nil and E.SpellName then
+            E.ownerNames={}
+            for known,who in pairs(OWNER) do local n=E:SpellName(known); if n then E.ownerNames[n]=who end end
+        end
+        return E and E.ownerNames and E.ownerNames[name]
+    end
+end
 local function stealthFits(class,id,name)
-    if (plain(id) and SHADOWMELD_IDS[id]) or (plain(name) and name=="Shadowmeld") then return true end
-    if class==nil then return true end
-    return STEALTHY[class]==true
+    local owner=ownerOf(id,name)
+    if owner=="ANY" then return true end
+    if not owner then return false end
+    if class==nil then return STEALTHY[owner]==true end
+    return owner==class
+end
+-- Why the last stealth alerts came (/ft stealthdebug).
+local why={}
+local function noteWhy(kind,via,unit,info,id,name,extra)
+    table.insert(why,1,string.format("%s %s via %s on %s: %s (%s) id %s name %s%s",date and date("%H:%M:%S") or "",
+        tostring(kind),tostring(via),tostring(unit),tostring(info and info.name),tostring(info and info.class),
+        plain(id) and tostring(id) or "secret",plain(name) and tostring(name) or "secret",extra or ""))
+    why[11]=nil
 end
 -- The picture of the stealth spell (Stealth, Prowl, Shadowmeld ...), shown
 -- on the alert and the list instead of the class icon.
@@ -250,7 +278,8 @@ function E:InStealth(unit)
                 and stealthFits(class,id,name) then
                 local icon=a.icon
                 if not (plain(icon) and (type(icon)=="number" or type(icon)=="string")) then icon=plain(id) and spellIcon(id) or nil end
-                return plain(name) and name or "Stealth",icon
+                local dur=a.duration
+                return plain(name) and name or "Stealth",icon,id,name,(plain(dur) and " duration "..tostring(dur) or "")
             end
         end
     end
@@ -284,11 +313,12 @@ function E:AuraChanged(unit,info)
     -- Most aura changes are not a stealth buff: settled before reading settings.
     if not look or not self:Settings().stealth or not self:Active() then return end
     local info2=self:Read(unit,true); if not info2 then return end
-    local spell,icon=self:InStealth(unit)
+    local spell,icon,aid,aname,extra=self:InStealth(unit)
     local was=self.inStealth[info2.guid]
     self.inStealth[info2.guid]=spell and true or nil
     if spell and not was then
         info2.spell=spell; info2.spellIcon=icon
+        noteWhy("stealth","buff",unit,info2,aid,aname,extra)
         if not info2.duel then self:Saw(info2,unit) end
         self:Alert(info2,"stealth")
     end
@@ -296,8 +326,9 @@ end
 function E:CheckSpotted(unit)
     if not self:Settings().stealth or not self:Active() then return end
     local info=self:Read(unit,true); if not info then return end
-    local spell,icon=self:InStealth(unit); if not spell then return end
+    local spell,icon,aid,aname,extra=self:InStealth(unit); if not spell then return end
     info.spell=spell; info.spellIcon=icon
+    if not self.inStealth[info.guid] then noteWhy("spotted","buff",unit,info,aid,aname,extra) end
     self.inStealth[info.guid]=true
     self:Alert(info,"spotted")
 end
@@ -386,7 +417,13 @@ function E:PlateRemoved(unit)
     if entry.dead then return end
     local stealthy=STEALTHY[entry.class or ""]
     if not stealthy or now()-(entry.first or now())<1 then return end
+    noteWhy("faded","plate gone",unit,entry,nil,nil)
     self:Alert(entry,"faded")
+end
+function E:StealthDebug()
+    print("ForeverTools stealth alerts ("..tostring(FT.version).."), newest first:")
+    if #why==0 then print("none since the last reload") end
+    for _,line in ipairs(why) do print(line) end
 end
 function E:SpellName(id)
     if C_Spell and C_Spell.GetSpellName then local ok,name=pcall(C_Spell.GetSpellName,id); if ok then return text(name) end end
@@ -413,6 +450,7 @@ function E:Cast(unit,spellID)
     local info=self:Read(unit,true); if not info then return end
     if not stealthFits(info.class,spellID,self:SpellName(spellID)) then return end
     info.spell=self:SpellName(spellID); info.spellIcon=spellIcon(spellID)
+    noteWhy("stealth","cast",unit,info,spellID,info.spell)
     if not info.duel then self:Saw(info,unit) end
     self:Alert(info,"stealth")
 end
@@ -1976,7 +2014,7 @@ FT:RegisterModule("EnemyMarks",markPage)
 -- and death tracker. Totals, per class and per player.
 local statsPage={}
 E.statsPage=statsPage
-local SORTS={{"fights","Most fights","Players you fought most first."},{"kills","Most kills","Players you killed most first."},{"deaths","Most deaths","Players who killed you most first."},{"recent","Last fought","The latest fights first."}}
+local SORTS={{"fights","Most fights","Players you fought most first.","Ability_DualWield"},{"kills","Most kills","Players you killed most first.","INV_Misc_Bone_HumanSkull_01"},{"deaths","Most deaths","Players who killed you most first.","Spell_Shadow_DeathCoil"},{"recent","Last fought","The latest fights first.","INV_Misc_PocketWatch_01"}}
 local STAT_ROW=36
 function E:StatsList()
     local list={}

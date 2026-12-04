@@ -177,7 +177,7 @@ end
 function Marks:HookTooltip()
     if self.tooltipHooked or not TooltipDataProcessor or not Enum or not Enum.TooltipDataType or not Enum.TooltipDataType.Item then return end
     self.tooltipHooked=true
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,function(tip,data)
+    FT:AddItemPostCall(function(tip,data)
         if tip~=GameTooltip or not Marks.active or type(data)~="table" then return end
         local id=data.id
         if readable(id) and type(id)=="number" and Marks:Has(id) then

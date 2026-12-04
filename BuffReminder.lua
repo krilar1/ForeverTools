@@ -1969,7 +1969,7 @@ function Reminder:OpenStyle(key,title)
             local list={{value="",label="Font: Usual",icon=icon}}
             local fonts=FT.modules.FontManager
             for _,f in ipairs(fonts and fonts.Catalogue and fonts:Catalogue() or {}) do
-                if not fonts.ValidFont or fonts:ValidFont(f.value=="expressway" and fonts:Resolve({font="expressway"}) or f.path) then list[#list+1]={value=f.value,label="Font: "..f.label,icon=icon} end
+                if not fonts.ValidFont or fonts:ValidFont(f.value=="expressway" and fonts:Resolve({font="expressway"}) or f.path) then list[#list+1]={value=f.value,label="Font: "..f.label,icon=icon,path=f.value=="expressway" and fonts:Resolve({font="expressway"}) or f.path} end
             end
             return list
         end,function(value) change(function(st) st.font=value~="" and value or nil; checkedStyles[st]=nil end) end,"fonts")

@@ -6,6 +6,16 @@ FT.changelog={
     -- Each note: an icon (Interface\\Icons name), a short title and one short line.
     -- try={get,set}: a "Try it" button that switches the new setting on and off
     -- again; open="Module": a "Show me" button. classes: only those classes see it.
+    {version="1.14.0",notes={
+        {icon="INV_Misc_Book_11",title="Raid log",text="Bosses, loot and consumables, logged by itself for the guild website. /ft raids."},
+        {icon="Spell_Holy_PrayerOfHealing",title="Round group frames",text="Party and raid: rounded corners, border and shadow.",open="IconStyles"},
+        {icon="INV_Jewelry_Talisman_07",title="Trinket menu: any gear",text="Pick the slots and their order.",open="Trinkets"},
+        {icon="INV_Scroll_03",title="Known by",text="See which of your characters know a recipe.",open="ItemCounts"},
+        {icon="Spell_Holy_PowerWordShield",title="Smarter spell alerts",text="Fight buffs only in fights. Can fade in and out.",open="SpellMarks"},
+        {icon="INV_Misc_PocketWatch_01",title="Chat from earlier today",text="Its own window: the clock button on the chat.",open="Chat"},
+        {icon="INV_Misc_Wrench_02",title="Adjustments",text="Hide keybind text, threat update speed, Sap card closes on click, gathering per character."},
+        {icon="Trade_BlackSmithing",title="Fixes",text="Stealth alerts, action bar tooltips, reporting players, bag slots."},
+    }},
     {version="1.13.0",notes={
         {icon="Spell_ChargePositive",title="Alert stack",text="Alerts gather in one tidy group you can move.",open="AlertStack"},
         {icon="Ability_Sap",title="Sap tracker",text="Who you sapped and for how long. Can mark them too.",classes={ROGUE=true},open="SapTracker"},

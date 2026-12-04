@@ -27,7 +27,7 @@ function Skins:Settings()
         local old=type(s.areas)=="table" and type(s.areas.bagWindows)=="table" and s.areas.bagWindows.bank==true
         s.bank=(old and s.bagWindows==true) and true or false
     end
-    for _,key in ipairs({"minimap","bags","bagWindows","micro","xp","player","target","tot","focus","focustarget","pet","party","personal","castbar","swing","tooltip","dialogs","gameWindows","calendar","trinkets","nearby","enemyAlert","bgTimer","notices","meters","ftBars"}) do
+    for _,key in ipairs({"minimap","bags","bagWindows","micro","xp","player","target","tot","focus","focustarget","pet","party","raid","personal","castbar","swing","tooltip","dialogs","gameWindows","calendar","trinkets","nearby","enemyAlert","bgTimer","notices","meters","ftBars"}) do
         if type(s[key])~="boolean" then s[key]=false end
     end
     if type(s.stances)~="boolean" then s.stances=false end

@@ -77,6 +77,15 @@ function K:Paint(button,command)
     else local okT,t=pcall(GetBindingText,key,true); text=okT and t or nil end
     if text and hotkey:GetText()~=text then hotkey:SetText(text) end
 end
+-- Hide key text / Hide macro names (System > Keybind tools, off): the text
+-- is only made see-through, so the game keeps drawing it as usual and it
+-- comes back the moment the option is off. Also works in a fight.
+function K:HideText(button)
+    local s=FT.modules.System and FT.modules.System:Settings() or {}
+    local keys,names=s.hideKeys==true,s.hideMacroNames==true
+    if button.HotKey and button.HotKey.SetAlpha then button.HotKey:SetAlpha(keys and 0 or 1) end
+    if button.Name and button.Name.SetAlpha then button.Name:SetAlpha(names and 0 or 1) end
+end
 function K:Each(fn)
     for _,bar in ipairs(BARS) do
         for i=1,bar[3] do local b=_G[bar[1]..i]; if b then fn(b,bar[2]..i) end end
@@ -86,6 +95,11 @@ function K:Apply()
     if not FT.dbReady then return end
     local on=self:On()
     local x,y=self:Offset()
+    local s=FT.modules.System and FT.modules.System:Settings() or {}
+    if s.hideKeys or s.hideMacroNames or self.hid then
+        self.hid=(s.hideKeys or s.hideMacroNames) and true or nil
+        self:Each(function(b) self:HideText(b) end)
+    end
     if x~=0 or y~=0 or self.placed then self.placed=true; self:Each(function(b) self:Place(b) end) end
     if not on and not self.touched then return end
     self.touched=true

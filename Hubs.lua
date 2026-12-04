@@ -62,6 +62,13 @@ local hubs = {
         {"RareAlert", "Rare alerts", "INV_Misc_Head_Dragon_01", function() return onOff(settings("RareAlert").enabled) end},
         {"Totems", "Totems", "Spell_Nature_StoneSkinTotem", function() local t = settings("Totems"); return onOff(t.range or t.leftBehind) end},
         {"Interrupts", "Interrupt bar", "Ability_Kick", function() return onOff(settings("Interrupts").enabled) end},
+        {"SpellMarks", "Spell marks", "Ability_Rogue_SliceDice", function()
+            local m = FT.SpellMarks; if not m or not FT.dbReady then return "" end
+            if not m:Settings().enabled then return "Off" end
+            local n = 0; for _, mark in ipairs(m:List()) do if mark.on then n = n + 1 end end
+            return n == 0 and "No marks yet" or (n .. (n == 1 and " mark" or " marks") .. " on")
+        end},
+        {"SmartAlerts", "Smart alerts", "INV_Jewelry_Talisman_07", function() return onOff(settings("SmartAlerts").enabled) end},
         {"SystemGameplay", "Group role", "Ability_Warrior_DefensiveStance", function() local s = settings("System"); return "Role " .. onOff(s.autoRole):lower() end},
         {"SystemEffects", "Screen effects", "Spell_Shadow_Twilight", function()
             local _, class = UnitClass("player")
@@ -240,6 +247,8 @@ local tips = {
     FlightTimer = "Time until you land.",
     SystemMinimap = "Minimap button, coordinates, button grouping.",
     SystemQuests = "Quest tracker at login, loot-roll position.",
+    SpellMarks = "Marks on your action bar buttons: a buff missing, running out or a spell ready.",
+    SmartAlerts = "Put on the right item where it matters, like an Argent Dawn trinket in Stratholme.",
     Interrupts = "Your group's interrupts and cooldowns (with other ForeverTools users).",
     EnemyCooldowns = "Big cooldowns enemy players have used.",
     SystemErrors = "Hide the red error text.",

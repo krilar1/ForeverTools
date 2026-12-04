@@ -9,6 +9,8 @@ local _,FT=...
 -- (Herbalism, Skinning, Fishing) are left out. Forever's
 -- profession window is C_TradeSkillUI (Enchanting included).
 local R={}
+-- Recipe names as a lookup per profession read (rebuilt after a new read).
+local known=setmetatable({},{__mode="k"})
 -- Not for the website: Cooking, First Aid, rogue Poisons and gathering.
 local SKIP={["Cooking"]=true,["First Aid"]=true,["Poisons"]=true,
     ["Herbalism"]=true,["Skinning"]=true,["Fishing"]=true,["Archaeology"]=true}
@@ -75,9 +77,13 @@ function R:Scan()
     local ids=call(T.GetAllRecipeIDs) or call(T.GetFilteredRecipeIDs)
     if not (plain(ids) and type(ids)=="table") then return end
     local items,names,seenItem,seenName={},{},{},{}
+    -- Every learned recipe by name (lower case), for "Known by" on recipe tooltips.
+    local all,seenAll={},{}
     for _,recipeID in ipairs(ids) do
         local info=plain(recipeID) and call(T.GetRecipeInfo,recipeID)
         if plain(info) and type(info)=="table" and info.learned==true and info.isRecraft~=true then
+            local nm=text(info.name); nm=nm and clean(nm):lower()
+            if nm and nm~="" and not seenAll[nm] then seenAll[nm]=true; all[#all+1]=nm end
             local item=outputItem(T,recipeID,info)
             if item then if not seenItem[item] then seenItem[item]=true; items[#items+1]=item end
             else
@@ -91,14 +97,95 @@ function R:Scan()
     local c=st[guid]; if type(c)~="table" then c={}; st[guid]=c end
     if type(c.profs)~="table" then c.profs={} end
     c.name=clean((text(call(UnitName,"player")) or c.name or "?"):gsub("%-.*",""))
+    -- Full name for "Known by" (in WoW: Forever UnitName's second part is the last name).
+    local okN,first,last=pcall(UnitName,"player")
+    if okN and text(first) and text(last) then c.full=clean(first.." "..last) end
     -- The list can be empty for a moment while the window loads: an empty
     -- read never replaces recipes read before.
     local old=c.profs[name]
     if #items+#names==0 and type(old)=="table" then old.skill=skill; return end
     table.sort(items); table.sort(names)
-    c.profs[name]={skill=skill,items=items,names=names,at=time and time() or 0}
+    table.sort(all)
+    c.profs[name]={skill=skill,items=items,names=names,all=all,at=time and time() or 0}
+    known[c.profs[name]]=nil
     self.lastScan=name
     self:AfterScan(name)
+end
+-- "Known by" on recipe tooltips (Item counts > Recipes: known by, off) -------
+-- A recipe (pattern, plans, formula...) shows which of your characters with
+-- that profession know it, and which don't yet. Each character is read when
+-- it opens that profession's window (also the one you play).
+local RECIPE_PROF={[1]="Leatherworking",[2]="Tailoring",[3]="Engineering",[4]="Blacksmithing",[6]="Alchemy",[8]="Enchanting",[10]="Jewelcrafting"}
+local function knownSet(p)
+    if type(p)~="table" or type(p.all)~="table" then return nil end
+    local set=known[p]
+    if not set then set={}; for _,n in ipairs(p.all) do set[n]=true end; known[p]=set end
+    return set
+end
+-- Who knows it: {known={names}, missing={names}, unread={names}}, or nil.
+function R:KnownBy(itemID)
+    local get=(C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not get then return nil end
+    local ok,_,_,_,_,_,classID,subclassID=pcall(get,itemID)
+    if not ok or not plain(classID) or classID~=9 then return nil end
+    local prof=plain(subclassID) and RECIPE_PROF[subclassID]; if not prof then return nil end
+    local name=call(C_Item and C_Item.GetItemNameByID,itemID) or call(GetItemInfo,itemID)
+    name=text(name); if not name then return nil end
+    -- "Pattern: Mooncloth Robe" -> "mooncloth robe"
+    local recipe=clean(name:match("^[^:]+:%s*(.+)$") or name):lower()
+    local out={known={},missing={},unread={}}
+    for _,c in pairs(self:Store()) do
+        local p=type(c)=="table" and type(c.profs)=="table" and c.profs[prof]
+        if type(p)=="table" then
+            -- First name: it sits next to the recipe's name, so it stays short.
+            local who=c.name or c.full or "?"
+            local set=knownSet(p)
+            if not set then out.unread[#out.unread+1]=who
+            elseif set[recipe] then out.known[#out.known+1]=who
+            else out.missing[#out.missing+1]=who end
+        end
+    end
+    if #out.known+#out.missing+#out.unread==0 then return nil end
+    for _,list in pairs(out) do table.sort(list) end
+    return out
+end
+function R:Tooltip(tip,data)
+    local B=FT.Bags; if not (B and B:Settings().countRecipes) then return end
+    local id=type(data)=="table" and plain(data.id) and data.id
+    if type(id)~="number" then return end
+    local who=self:KnownBy(id); if not who then return end
+    -- On the right of the recipe's name line, no extra lines: a check mark
+    -- for who knows it, a cross for who doesn't, a "?" for not read yet
+    -- (open that profession's window on them once).
+    local name=tip.GetName and tip:GetName()
+    local right=name and _G[name.."TextRight1"]
+    if not (right and right.SetText) then return end
+    local parts={}
+    local function add(list,icon,color)
+        for _,n in ipairs(list) do parts[#parts+1]="|T"..icon..":12:12:0:0|t"..color..n.."|r" end
+    end
+    add(who.known,"Interface\\RaidFrame\\ReadyCheck-Ready","|cff66dd66")
+    add(who.missing,"Interface\\RaidFrame\\ReadyCheck-NotReady","|cffff7a5a")
+    add(who.unread,"Interface\\RaidFrame\\ReadyCheck-Waiting","|cff9a9a9a")
+    right:SetText(table.concat(parts," ")); right:Show()
+    tip:Show()
+end
+function R:HookTooltip()
+    if self.tipHooked then return end
+    self.tipHooked=true
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item~=nil then
+        FT:AddItemPostCall(function(tip,data) if tip and tip.AddLine then pcall(R.Tooltip,R,tip,data) end end)
+    else
+        for _,tip in ipairs({GameTooltip,ItemRefTooltip}) do
+            if tip and tip.HookScript then
+                tip:HookScript("OnTooltipSetItem",function(owner)
+                    local ok,_,link=pcall(owner.GetItem,owner)
+                    local id=ok and plain(link) and type(link)=="string" and tonumber(link:match("item:(%d+)"))
+                    if id then pcall(R.Tooltip,R,owner,{id=id}) end
+                end)
+            end
+        end
+    end
 end
 -- The line for the website, and the summary above it.
 function R:Export()
@@ -254,8 +341,12 @@ function R:AfterScan(name)
 end
 local events=CreateFrame("Frame")
 for _,event in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED"}) do pcall(events.RegisterEvent,events,event) end
+events:RegisterEvent("PLAYER_LOGIN")
 local function scan() R:Scan() end
-events:SetScript("OnEvent",function() if FT.dbReady then FT:Coalesce("ftRecipes",scan,.5) end end)
+events:SetScript("OnEvent",function(_,event)
+    if event=="PLAYER_LOGIN" then R:HookTooltip(); return end
+    if FT.dbReady then FT:Coalesce("ftRecipes",scan,.5) end
+end)
 -- /ft recipesdebug: what was read, for bug reports (open a profession window first).
 function R:Debug()
     local T=C_TradeSkillUI

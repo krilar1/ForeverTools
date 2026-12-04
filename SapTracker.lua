@@ -11,7 +11,7 @@ local _,FT=...
 --   * Costs nothing until it is on, and only rogues see it. While a Sap
 --     runs the card counts down five times a second.
 --   * Lives in the Alert stack by default (On-screen info > Alert stack).
-local T={saps={},order={}}
+local T={saps={},order={},dismissed={}}
 local SAP_IDS={[6770]=true,[2070]=true,[11297]=true}
 local BROKE_HOLD=2
 local END_HOLD=2
@@ -70,7 +70,10 @@ end
 function T:SapLength(spellID)
     local ids={}
     if spellID then ids[1]=spellID end
-    for id in pairs(SAP_IDS) do ids[#ids+1]=id end
+    -- Highest rank first (Sap lasts 25, 35 or 45 s by rank).
+    local known={} for id in pairs(SAP_IDS) do known[#known+1]=id end
+    table.sort(known,function(a,b) return a>b end)
+    for _,id in ipairs(known) do ids[#ids+1]=id end
     for _,id in ipairs(ids) do
         if not IsPlayerSpell or IsPlayerSpell(id) or id==spellID then
             local text=(C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(id)) or (GetSpellDescription and GetSpellDescription(id))
@@ -97,19 +100,78 @@ local function fullName(unit)
     if plain(surname) and type(surname)=="string" and surname~="" then return name.." "..surname end
     return name
 end
+-- Is this aura (by its number) still on the unit? Works when the game
+-- hides the aura's details in a fight: only whether it is there is read.
+function T:HasAura(unit,aid)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID) then return nil end
+    local ok,a=pcall(C_UnitAuras.GetAuraDataByAuraInstanceID,unit,aid)
+    if not ok then return nil end
+    return a~=nil
+end
+local function sameUnit(a,b)
+    if not a or not b then return false end
+    if a==b then return true end
+    local ok,same=pcall(UnitIsUnit,a,b)
+    return ok and plain(same) and same==true
+end
+-- The Sap is gone: early means it broke, else it ran out and leaves now.
+-- A time the game hid (worked out from the tooltip) gets 5 s of leeway.
+function T:Ended(e)
+    if e.broke then return end
+    local t=now()
+    if e.ends and t<e.ends-(e.estimated and 5 or .5) then
+        e.broke=t
+        if self:Settings().sound and PlaySound and SOUNDKIT then pcall(PlaySound,SOUNDKIT.RAID_WARNING or 8959,"Master") end
+    else e.ends=t-.01 end
+    self:Update()
+end
+-- In a fight the game hides who a player is: find the Sap by its
+-- nameplate instead and check that its aura is still there.
+function T:ScanHidden(unit)
+    for _,e in ipairs(self.order) do
+        if not e.broke and e.aid and sameUnit(unit,e.plate) then
+            if self:HasAura(unit,e.aid)==false then self:Ended(e) end
+        end
+    end
+end
+-- The game says auras left this unit: one of them may be a Sap.
+function T:Removed(unit,info)
+    if #self.order==0 or type(info)~="table" or type(info.removedAuraInstanceIDs)~="table" then return end
+    local ok,guid=pcall(UnitGUID,unit)
+    local known=ok and plain(guid) and guid or nil
+    for _,id in ipairs(info.removedAuraInstanceIDs) do
+        if plain(id) then
+            for _,e in ipairs(self.order) do
+                if e.aid==id and not e.broke and (known==e.guid or (not known and (sameUnit(unit,e.plate) or e.plate==nil))) then self:Ended(e) end
+            end
+        end
+    end
+end
 -- Look at one unit: start, refresh or end its Sap.
 function T:Scan(unit)
     if not self:Active() then return end
     local ok,guid=pcall(UnitGUID,unit)
-    if not ok or not plain(guid) or not guid then return end
+    if not ok or not plain(guid) or not guid then if #self.order>0 then self:ScanHidden(unit) end return end
     local aura=self:FindSap(unit)
     local e=self.saps[guid]
     local t=now()
+    -- Details hidden (a fight), but the Sap's aura is still on them.
+    if not aura and e and not e.broke and e.aid and self:HasAura(unit,e.aid) then
+        if type(unit)=="string" and unit:find("^nameplate") then e.plate=unit end
+        return
+    end
+    if aura and self.dismissed[guid] then
+        -- You clicked it away: only a new Sap on them brings it back.
+        local fresh=self.castAt and t-self.castAt<1.5 and self.castGUID==guid
+        if not fresh then return end
+        self.dismissed[guid]=nil
+    elseif not aura then self.dismissed[guid]=nil end
     if aura then
         if not e then
             e={guid=guid,started=t}; self.saps[guid]=e; self.order[#self.order+1]=e
         end
         e.name=fullName(unit) or e.name or "?"
+        if plain(aura.auraInstanceID) then e.aid=aura.auraInstanceID end
         if type(unit)=="string" and unit:find("^nameplate") then e.plate=unit end
         local okm,mark=pcall(GetRaidTargetIndex,unit)
         if okm and (mark==nil or plain(mark)) then e.mark=mark end
@@ -117,23 +179,21 @@ function T:Scan(unit)
         local exp,dur=aura.expirationTime,aura.duration
         -- Just cast on this one (a new Sap or a re-Sap): it starts then.
         local fresh=self.castAt and t-self.castAt<1.5 and self.castGUID==guid
-        if fresh then self.castAt=nil; e.started=self.castTime; e.ends=nil end
-        if plain(exp) and type(exp)=="number" and exp>0 then e.ends=exp end
+        if fresh then self.castAt=nil; e.started=self.castTime; e.ends=nil; self.dismissed[guid]=nil end
+        if plain(exp) and type(exp)=="number" and exp>0 and exp<math.huge then e.ends=exp; e.estimated=nil end
         if plain(dur) and type(dur)=="number" and dur>0 then e.duration=dur; self.lastDuration=dur end
         if not e.ends then
             -- The game hides the times: from when you cast it and how long
             -- your Sap lasts (its tooltip), else when it was first seen.
             local length=e.duration or self:SapLength() or self.lastDuration or 45
-            e.duration=length; e.ends=e.started+length
+            e.duration=length; e.ends=e.started+length; e.estimated=true
         end
         e.duration=e.duration or (e.ends-e.started)
         e.broke=nil; e.gone=nil
         self:Update()
-    elseif e and not e.broke and e.ends and t<e.ends-.5 then
-        -- In sight, the Sap gone well before its time: it broke.
-        e.broke=t
-        if self:Settings().sound and PlaySound and SOUNDKIT then pcall(PlaySound,SOUNDKIT.RAID_WARNING or 8959,"Master") end
-        self:Update()
+    elseif e and not e.broke then
+        -- In sight and the Sap is gone: broke early, or ran out.
+        self:Ended(e)
     end
 end
 -- A sapped player can't move: when their nameplate goes and they aren't
@@ -200,8 +260,14 @@ function T:Card()
         r.bar=f:CreateTexture(nil,"OVERLAY"); r.bar:SetHeight(3)
         f.rows[i]=r
     end
-    f:SetMovable(true); f:RegisterForDrag("LeftButton"); FT:LockedMouse(f,true,"SapTracker")
-    f:SetScript("OnDragStart",function() if FT.AlertStack and FT.AlertStack:DragStart("sap") then return end; if self.moving and not self:InStack() and not InCombatLockdown() then f:StartMoving() end end)
+    f:SetMovable(true); f:RegisterForDrag("LeftButton"); self:Clickable()
+    -- Left- or right-click closes the card (not while moving or previewing).
+    f:SetScript("OnMouseUp",function(_,button)
+        if f.ftDragged then f.ftDragged=nil; return end
+        if self.preview or self.moving then return end
+        if button=="LeftButton" or button=="RightButton" then self:Dismiss() end
+    end)
+    f:SetScript("OnDragStart",function() f.ftDragged=true; if FT.AlertStack and FT.AlertStack:DragStart("sap") then return end; if self.moving and not self:InStack() and not InCombatLockdown() then f:StartMoving() end end)
     f:SetScript("OnDragStop",function()
         if FT.AlertStack and FT.AlertStack:DragStop("sap") then return end
         f:StopMovingOrSizing()
@@ -213,6 +279,17 @@ function T:Card()
     f:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt; if elapsed<.2 then return end; elapsed=0; self:Update() end)
     f:Hide()
     return f
+end
+-- Clicks land on the card (no settings page on right-click: that closes it).
+function T:Clickable()
+    local f=self.card; if not f then return end
+    FT:LockedMouse(f,true)
+    if not InCombatLockdown() and f.SetPassThroughButtons then pcall(f.SetPassThroughButtons,f) end
+end
+-- Clicked away: these Saps leave now; a new Sap shows again.
+function T:Dismiss()
+    for i=#self.order,1,-1 do local e=self.order[i]; self.dismissed[e.guid]=true; self.saps[e.guid]=nil; self.order[i]=nil end
+    if self.card then self.hideAt=nil; self.card:Hide() end
 end
 function T:InStack() return FT.AlertStack and FT.AlertStack:Holds("sap") or false end
 function T:Position()
@@ -298,7 +375,7 @@ function T:ShowPreview(on)
     self.preview=on and true or nil
     self.moving=self.preview
     local f=self:Card()
-    FT:LockedMouse(f,not self.moving,"SapTracker")
+    if self.moving then FT:LockedMouse(f,false) else self:Clickable() end
     if on then
         local t=now(); SAMPLE[1].ends=t+38; SAMPLE[2].ends=t+9
         self:Position(); self:Draw(SAMPLE); f:Show()
@@ -340,7 +417,7 @@ function T:Change(fn) local s=self:Settings(); fn(s); if not s.enabled then s.en
 function T:Open()
     if not self.frame then
         local frame=FT:Window("ForeverToolsSapTrackerPage","Sap tracker",540,470); self.frame=frame
-        FT:PageInfo(frame,"Sap tracker","A small card while your Sap holds someone: who, seconds left and a bar. With Quick Getaway you can keep two sapped; both are listed. A Sap that breaks early shows \"Broke!\".\n\nThe game shows Saps only on players you can see (target, focus, mouseover, nameplates): keep enemy nameplates on (V). Someone out of sight keeps counting down.")
+        FT:PageInfo(frame,"Sap tracker","A small card while your Sap holds someone: who, seconds left and a bar. With Quick Getaway you can keep two sapped; both are listed. A Sap that breaks early shows \"Broke!\".\n\nThe game shows Saps only on players you can see (target, focus, mouseover, nameplates): keep enemy nameplates on (V). Someone out of sight keeps counting down.\n\nLeft- or right-click the card to close it.")
         self.toggle=FT:AccentButton(frame,"",492,34,"Ability_Sap"); self.toggle:SetPoint("TOPLEFT",24,-62)
         self.toggle:SetScript("OnClick",function() local s=self:Settings(); s.enabled=not s.enabled; self:Apply() end)
         FT:Tooltip(self.toggle,"Sap tracker","Show who your Sap holds and for how long.")
@@ -393,11 +470,11 @@ if FT.AlertStack then FT.AlertStack:Register({key="sap",label="Sap tracker",orde
 end
 T.events=CreateFrame("Frame")
 T.events:RegisterEvent("PLAYER_LOGIN")
-T.events:SetScript("OnEvent",function(_,event,unit,_,spellID)
+T.events:SetScript("OnEvent",function(_,event,unit,info,spellID)
     if not FT.dbReady then return end
     if event=="PLAYER_LOGIN" then T:Apply(); return end
     if event=="UNIT_AURA" then
-        if unit=="target" or unit=="focus" or unit=="mouseover" or (type(unit)=="string" and unit:find("^nameplate")) then T:Scan(unit) end
+        if unit=="target" or unit=="focus" or unit=="mouseover" or (type(unit)=="string" and unit:find("^nameplate")) then T:Removed(unit,info); T:Scan(unit) end
     elseif event=="NAME_PLATE_UNIT_ADDED" then T:Scan(unit)
     elseif event=="NAME_PLATE_UNIT_REMOVED" then if #T.order>0 then T:PlateGone(unit) end
     elseif event=="RAID_TARGET_UPDATE" then if #T.order>0 then T:ScanAll() end

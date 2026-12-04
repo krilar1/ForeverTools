@@ -1,3 +1,35 @@
+# ForeverTools 1.14.0 (2026-12-04)
+
+## New
+- **Raid log** (raids): each raid logs itself: start and end, bosses, members, epic loot, and everyone's flask, elixirs, food, weapon oil and world buffs at ready checks and pull timers. Leaving after a wipe doesn't end it, and coming back within 30 minutes carries on. After the raid you're asked to reload (never by itself, never in a fight) so it uploads to the guild website. `/ft raids` shows the last 20, `/ft raid start|stop` by hand.
+- **Round party and raid frames** (Skins → Unit frames → Party / Raid): rounded corners (small, medium, large), a solid border, a soft shadow and a darker background, like your skinned buffs. Your target gets a white ring, aggro a ring in the threat color.
+- **Raid frames skin** (Skins → Unit frames → Raid): the same border and shadow as the party frames.
+- **Trinket menu: any gear slot.** Pick which slots get a button (trinkets, weapons, rings, cloak...) and put them in your own order. "Hide empty slots" too.
+- **Known by** (Bags → Item counts → Recipes: known by, off at first): recipes show a checkmark and the names of your characters who know it, on the tooltip's first line.
+- **Hide keybind text** and **Hide macro names** on your action bars (System → Keybind tools).
+- **Spell alerts fade in and out** (off at first), and a glow fades as a buff runs out.
+- **Threat meter updates:** pick how often it updates, up to 10 times a second (more can lag).
+- **Chat from earlier today:** a clock button on each chat window (and `/ft earlier`) opens the chat kept over a reload.
+- **`/ft stealthdebug`** for bug reports.
+
+## Changes
+- **Spell alerts** know which buffs belong in a fight: Slice and Dice and the like only in combat, long buffs like Fortitude always. Your marks are moved over once.
+- **Sap tracker:** left- or right-click closes the card until your next Sap.
+- **Soft reserves:** the loot window line shows only in real raids (not UBRS and the like), and the roll buttons only for the loot master.
+- **Herbs and minerals / GatherMate:** follows what each character knows: Mining on your miner, Herbalism on your herbalist.
+- **Interrupt bar:** shows when someone else in your group has ForeverTools, also when they have no interrupt (like a low druid).
+- **Copy chat** keeps the chat's colors.
+- **Messages:** "Combat logging enabled/disabled", and the role message is shorter.
+- **Flight timer:** Mount Hyjal times and a few more.
+
+## Fixes
+- Stealth alert for a druid in plain sight.
+- The Sap card stayed after Sap ended in a fight.
+- Spell alerts didn't come back after you clicked a buff off in a boss fight.
+- Item IDs, counts and other tooltip lines were missing on items on your action bars.
+- Reporting a player gave chat errors (the kept chat was put back in the chat window).
+- The last bag slots acted up after opening and closing the quiver or reagent bag.
+
 # ForeverTools 1.13.0 (2026-11-29)
 
 ## New
