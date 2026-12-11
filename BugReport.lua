@@ -131,6 +131,6 @@ function Report:Text()
     return table.concat(lines,"\n")
 end
 function Report:Open()
-    FT:CopyBox("Bug report",self:Text(),"Press Ctrl+C to copy, then paste it in a comment on CurseForge or an issue on GitHub (github.com/krilar1/ForeverTools). Add what you were doing. Nothing is sent automatically.",true)
+    FT:CopyBox("Bug report",self:Text(),"Press Ctrl+C to copy, then paste it on the support page (krilar.no/support), in a comment on CurseForge or an issue on GitHub (github.com/krilar1/ForeverTools). Add what you were doing. Nothing is sent automatically.",true)
 end
 FT:RegisterModule("BugReport",Report)

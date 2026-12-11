@@ -32,7 +32,7 @@ end
 local function me() return short(UnitName and UnitName("player")) end
 function Roll:Settings() return FT.modules.System:Settings() end
 -- Windows and shared lists from the loot master: on unless switched off.
-function Roll:On() return FT.dbReady and self:Settings().softResRolls~=false end
+function Roll:On() return FT.dbReady and self:Settings().softResRolls~=false and FT:InGuildPortal() end
 function Roll:InGroup() return (IsInGroup and IsInGroup()) and true or false end
 function Roll:Channel()
     if IsInRaid and IsInRaid() then return "RAID" end
@@ -358,7 +358,7 @@ function Roll:Awarded(id,name)
 end
 -- Messages from other players' ForeverTools -------------------------------------
 function Roll:Message(msg,channel,sender)
-    if self.demo or not plain(msg) or type(msg)~="string" or not plain(sender) then return end
+    if self.demo or not self:On() or not plain(msg) or type(msg)~="string" or not plain(sender) then return end
     local from=short(sender); if not from or lower(from)==lower(me()) then return end
     local kind=msg:sub(1,1)
     if kind=="Q" then

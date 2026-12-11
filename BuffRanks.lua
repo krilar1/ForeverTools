@@ -258,7 +258,7 @@ function R:Warnings(spells,settings)
         if type(settings.ignoredRanks)=="table" and settings.ignoredRanks[name] then return end
         local key=name..(slot or "")
         if seen[key] then return end;seen[key]=true
-        result[#result+1]={name=name,spell={icon=best.icon or 134400},message=(slot and "Weapon buff" or name).." — low rank",detail=name..(slot and (" ("..slot.." hand)") or "")..": rank "..rank.."; rank "..best.rank..(best.trainer and " available at trainer." or " learned.")}
+        result[#result+1]={name=name,spell={icon=best.icon or 134400},message=(slot and "Weapon buff" or name).." (low rank)",detail=name..(slot and (" ("..slot.." hand)") or "")..": rank "..rank.."; rank "..best.rank..(best.trainer and " available at trainer." or " learned.")}
     end
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
         for i=1,80 do

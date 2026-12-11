@@ -12,7 +12,7 @@ local _,FT=...
 -- Locks are by item and kept for the whole account (not in profiles or exports).
 -- Settings: System > Item locks (/ft lock).
 local Lock={}
-local function readable(v) return v~=nil and (not issecretvalue or not issecretvalue(v)) end
+local function readable(v) return v~=nil and not (issecretvalue and issecretvalue(v)) end
 local function idFromLink(link)
     if not readable(link) or type(link)~="string" then return end
     local id=link:match("item:(%d+)"); return id and tonumber(id)

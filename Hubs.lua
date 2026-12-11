@@ -37,7 +37,7 @@ local hubs = {
             local s = settings("UnitColors"); local n = count({s.player, s.target, s.focus})
             return n == 0 and "Class colors off" or ("Class colors on " .. n .. " of 3")
         end},
-        {"DispelGlow", "Dispel glow", "Spell_Holy_DispelMagic", function() return onOff(settings("DispelGlow").enabled) end},
+        {"FrameBuffs", "Buffs on group frames", "Spell_Holy_PrayerOfFortitude", function() return onOff(settings("FrameBuffs").enabled) end},
         {"PersonalResource", "Game resource bars", "Ability_Rogue_SliceDice", function()
             local m = mod("PersonalResource"); if not m or not FT.dbReady then return "" end
             local s = m:Settings(); local text = 0
@@ -54,7 +54,7 @@ local hubs = {
         {"Tooltip", "Tooltip", "INV_Misc_Note_01", function() return "Layout, extras and position" end},
         {"ItemCounts", "Item counts", "INV_Misc_Gem_01", function()
             local B = FT.Bags; if not B then return "" end
-            local s = B:Settings(); return s.counts and ({each = "Each character", total = "Total only", both = "Each and total"})[s.countStyle] or "Off"
+            local s = B:Settings(); return s.counts and ({each = "Each character", total = "Total only", both = "Each and total"})[s.countStyle] or (s.countRecipes and "Recipes: known by" or "Off")
         end},
     }},
     {key = "SystemCombat", width = 540, height = 578, title = "Combat", pages = {
@@ -156,8 +156,9 @@ local hubs = {
             return (db.macroScope == "account" and "General" or "Character") .. " · mouseover " .. (db.macroBulkMouseover and "on" or "off")
         end},
     }},
-    {key = "BuffsHub", width = 520, height = 800, title = "Buff reminders", pages = {
+    {key = "BuffsHub", width = 520, height = 640, title = "Buff reminders", pages = {
         {"BuffReminder", "Your buffs", "Spell_Holy_WordFortitude", function() return buffStatus("self") end},
+        {"BuffItems", "Food and items", "INV_Misc_Food_15", function() return buffStatus("items") end},
         {"BuffGroup", "Group buffs", "Spell_Holy_PrayerOfFortitude", function() return buffStatus("group") end},
         {"BuffRanks", "Low ranks", "INV_Misc_Book_07", function() return buffStatus("rank") end},
         {"BuffLook", "Look and position", "Spell_Holy_MagicalSentry", function() return buffStatus("look") end},
@@ -213,7 +214,7 @@ local hubs = {
 local tips = {
     FontManager = "Fonts, sizes and outlines.",
     UnitColors = "Class colors on player, target and focus.",
-    DispelGlow = "A glow on frames with a debuff you can remove.",
+    FrameBuffs = "Your class buffs on each player's party and raid frame.",
     PersonalResource = "The order and text of the game's resource bars (and the druid mana bar).",
     DruidMana = "Druids: mana as a third bar in forms.",
     IconStyles = "Dark mode and other looks.",
@@ -270,6 +271,7 @@ local tips = {
     MacroOther = "Look at another class's macros, for an alt.",
     MacroHidden = "Macros you hid or removed.",
     BuffReminder = "A notice when one of your buffs is missing.",
+    BuffItems = "Food, camp items, talent points and reagents.",
     BuffGroup = "A notice when your group is missing your buff.",
     BuffRanks = "Warnings for spells below your best rank.",
     BuffLook = "Size, timing and place of notices.",
@@ -384,6 +386,15 @@ FT.dockWidth = SIDE
 function FT:RefreshDock(frame)
     local side = frame and frame.ftSidebar; if not side or not frame:IsShown() then return end
     local hub, index = side.hub, side.index
+    -- A page that gained rows after it opened (a class's blessings, a weapon
+    -- section) grows the window, so nothing sits below its edge.
+    if not frame.minimized and FT.ContentHeight then
+        local need = FT:ContentHeight(frame)
+        if need > (frame:GetHeight() or 0) + 1 then
+            hub.height = math.max(hub.height or 0, math.ceil(need))
+            frame:SetHeight(hub.height)
+        end
+    end
     for i, page in ipairs(hub.pages) do
         local b = side.buttons[i]
         local ok, text = pcall(page[4])

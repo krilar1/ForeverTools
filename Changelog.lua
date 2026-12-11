@@ -6,8 +6,21 @@ FT.changelog={
     -- Each note: an icon (Interface\\Icons name), a short title and one short line.
     -- try={get,set}: a "Try it" button that switches the new setting on and off
     -- again; open="Module": a "Show me" button. classes: only those classes see it.
+    {version="1.15.0",notes={
+        -- demo=function(box,on): "Show me" shows a sample in a box next to the window.
+        {icon="Spell_Holy_BorrowedTime",title="Time left outline",text="Spell marks show time left.",where="Combat > Spell marks",open="SpellMarks",
+            demo=function(box,on) return FT.SpellMarks:WhatsNewDemo(box,on) end},
+        {icon="Spell_Holy_PrayerOfFortitude",title="Buffs on group frames",text="Your buffs on party frames.",where="Appearance > Buffs on group frames",open="FrameBuffs",
+            demo=function(box,on) return FT.modules.FrameBuffs:WhatsNewDemo(box,on) end},
+        {icon="INV_Misc_Dice_01",title="Roll results",text="Everyone's loot rolls.",where="System > Quests and loot rolls",open="SystemQuests",
+            demo=function(box,on) return FT.RollResults:WhatsNewDemo(box,on) end},
+        {icon="INV_Misc_Food_15",title="Food and items",text="Item reminders, gathered in one.",where="Buffs > Food and items",open="BuffItems",
+            demo=function(box,on) return FT.modules.BuffReminder:WhatsNewDemo(box,on) end},
+        {icon="INV_Misc_Wrench_02",title="Adjustments",text="Honorable kills, trinket charges, many fixes."},
+        {icon="INV_Letter_15",title="Support page",text="Help: krilar.no/support",copy="https://krilar.no/support/"},
+    }},
     {version="1.14.0",notes={
-        {icon="INV_Misc_Book_11",title="Raid log",text="Bosses, loot and consumables, logged by itself for the guild website. /ft raids."},
+        {icon="INV_Misc_Book_11",title="Raid log",text="Bosses, loot and consumables, logged by itself for the guild website. /ft raids.",guild=true},
         {icon="Spell_Holy_PrayerOfHealing",title="Round group frames",text="Party and raid: rounded corners, border and shadow.",open="IconStyles"},
         {icon="INV_Jewelry_Talisman_07",title="Trinket menu: any gear",text="Pick the slots and their order.",open="Trinkets"},
         {icon="INV_Scroll_03",title="Known by",text="See which of your characters know a recipe.",open="ItemCounts"},
@@ -64,17 +77,15 @@ FT.changelog={
         {icon="INV_Misc_Map_01",title="Travel points on the map",text="Boats, zeppelins, dungeons.",where="World map filter, or System > Minimap",
             try={get=function() return FT.modules.System:Settings().mapTransport==true end,set=function(on) local s=FT.modules.System:Settings(); s.mapTransport=on; s.mapDungeons=on; if FT.MapPins then FT.MapPins:Apply() end end}},
         {icon="Ability_Mount_Wyvern_01",title="Class-colored flight timer",text="Your class color, or your own.",open="FlightTimer"},
-        {icon="INV_Misc_Book_09",title="Talent reminder fixed",text="Shows after a level up.",where="Buff reminders > Your buffs",
+        {icon="INV_Misc_Book_09",title="Talent reminder fixed",text="Shows after a level up.",where="Buff reminders > Food and items",
             try={get=function() return FT.modules.BuffReminder:Settings().talents==true end,set=function(on) local s=FT.modules.BuffReminder:Settings(); s.talents=on; if on then s.enabled=true end; FT.modules.BuffReminder:Apply() end}},
         {icon="Trade_BlackSmithing",title="Fixes",text="Search, section bars, game options."},
     }},
     {version="1.7.0",notes={
         {icon="Spell_Nature_LightningShield",title="Poised glow",text="Your energy bar lights up when Poised is ready.",classes={ROGUE=true,DRUID=true},where="Combat > Poised",
             try={get=function() return FT.modules.System:Settings().poisedGlow==true end,set=function(on) FT.modules.System:Settings().poisedGlow=on; FT.modules.System:Apply() end}},
-        {icon="INV_Misc_Book_09",title="Talent point reminder",text="A notice while you have points to spend.",where="Buff reminders > Your buffs",
+        {icon="INV_Misc_Book_09",title="Talent point reminder",text="A notice while you have points to spend.",where="Buff reminders > Food and items",
             try={get=function() return FT.modules.BuffReminder:Settings().talents==true end,set=function(on) local s=FT.modules.BuffReminder:Settings(); s.talents=on; if on then s.enabled=true end; FT.modules.BuffReminder:Apply() end}},
-        {icon="INV_Misc_Map_02",atlas="Navigation-Tracked-Icon",title="Quest navigation",text="The game's hidden quest guide. Click a quest to go.",where="Extra game options > Camera",
-            try={get=function() local G=FT.modules.GameTweaks; return G and G.Get("showInGameNavigation")=="1" end,set=function(on) local G=FT.modules.GameTweaks; if G then G.Set("showInGameNavigation",on and 1 or 0) end end}},
         {icon="INV_Jewelry_TrinketPVP_01",title="Trinket macros",text="Trinket 1 and 2 in every PvP macro list.",open="MacroPvP"},
         {icon="INV_Misc_Bandage_15",title="Cure bleed macro",text="Uses your best tourniquet.",open="MacroForge"},
         {icon="INV_Misc_Note_01",title="Move macros",text="Between General and Character, from the ... menu.",open="MacroForge"},
@@ -249,7 +260,7 @@ FT.changelog={
         "Clearer, shorter tooltips and help texts across the addon. The export window explains what carries over after updates.",
         "Macros: Add all adds spells you know first, then by the level you learn them, so a full macro tab only leaves out later spells. You see which ones are left out, and can hover the status line afterwards.",
         "Font manager and Skins: the list scrollbar no longer touches the settings next to it.",
-        "Buff reminders page: a clearer two-column layout with sections — start with your own buffs on the left; group, low-rank and look options are on the right.",
+        "Buff reminders page: a clearer two-column layout with sections: start with your own buffs on the left; group, low-rank and look options are on the right.",
     }},
     {version="0.14.2",notes={
         "New: dispel glow. A colored outline on player, target, focus, party or raid-style frames while they have a debuff you can remove (Fonts & colors > Unitframe colors). Off by default.",
@@ -257,7 +268,7 @@ FT.changelog={
         "Mouse-wheel binding is now deliberate: click a spell in Custom keybinds, then scroll to bind it. Scrolling the list only pages it.",
         "New characters now ask whether to use a saved profile or start a new one.",
         "New: optional rounded background for leveling stats, with color and transparency.",
-        "Buff reminders: choose where self and group notices appear — open world, cities, dungeons, raids and PvP.",
+        "Buff reminders: choose where self and group notices appear: open world, cities, dungeons, raids and PvP.",
         "Every popup now has the same close button.",
         "Fixes: no more gap in the dark-mode target health bar next to the portrait, and XP per hour starts with your first kill.",
     }},

@@ -319,6 +319,80 @@ function Mail:HookRemember()
             or "Click to keep the name you last sent mail to in the To: box, for sending several mails." end)
     self:Refresh()
 end
+-- Alt + click an item in your bags while writing a mail (Ctrl + click is
+-- the game's dressing room, so it opened too): every stack of it
+-- goes on the letter (10 stacks of Mithril Ore in one click), as many as fit.
+-- Soulbound and locked items (Item lock) are left out. Left or right click.
+-- Setting: System > Loot, merchant and mail > "Mailbox: Alt + click mails all" (on).
+function Mail:AllOn() return FT.dbReady and self:Settings().mailAll~=false end
+local function sendOpen() return _G.SendMailFrame and _G.SendMailFrame:IsVisible() end
+function Mail:AttachAll(button)
+    if not (self:AllOn() and sendOpen()) then return end
+    if not (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then return end
+    if not (C_Container and C_Container.GetContainerItemInfo and C_Container.PickupContainerItem and ClickSendMailItemButton and GetSendMailItem) then return end
+    if GetCursorInfo and GetCursorInfo() then return end
+    local okB,bag=pcall(button.GetBagID,button); local okS,slot=pcall(button.GetID,button)
+    if not (okB and okS and type(bag)=="number" and type(slot)=="number") then return end
+    local ok,first=pcall(C_Container.GetContainerItemInfo,bag,slot)
+    if not ok or type(first)~="table" or (issecretvalue and issecretvalue(first.itemID)) then return end
+    local id=first.itemID; if type(id)~="number" then return end
+    local lock=FT.modules.ItemLock
+    if lock and lock.On and lock:On() and lock:Has(id) then return end
+    if first.isBound then FT:Toast("Soulbound: it can't be mailed.",3); return end
+    -- Free places on the letter.
+    local free={}
+    for i=1,(ATTACHMENTS_MAX_SEND or 12) do
+        local okI,name=pcall(GetSendMailItem,i)
+        if okI and not name then free[#free+1]=i end
+    end
+    -- Every stack of it: the clicked one first.
+    local stacks={{bag,slot}}
+    for b=0,(tonumber(NUM_TOTAL_EQUIPPED_BAG_SLOTS) or tonumber(NUM_BAG_SLOTS) or 4) do
+        local okN,n=pcall(C_Container.GetContainerNumSlots,b)
+        for s=1,(okN and type(n)=="number" and n or 0) do
+            if not (b==bag and s==slot) then
+                local okC,info=pcall(C_Container.GetContainerItemInfo,b,s)
+                if okC and type(info)=="table" and info.itemID==id and not info.isBound and not info.isLocked then stacks[#stacks+1]={b,s} end
+            end
+        end
+    end
+    local added,count=0,0
+    for i,place in ipairs(stacks) do
+        local at=free[i]; if not at then break end
+        local okC,info=pcall(C_Container.GetContainerItemInfo,place[1],place[2])
+        if okC and type(info)=="table" and not info.isLocked then
+            pcall(C_Container.PickupContainerItem,place[1],place[2])
+            pcall(ClickSendMailItemButton,at)
+            if GetCursorInfo and GetCursorInfo() then ClearCursor(); break end
+            added=added+1; count=count+(tonumber(info.stackCount) or 1)
+        end
+    end
+    local name=first.itemName or (first.hyperlink and first.hyperlink:match("%[(.-)%]")) or "it"
+    local left=#stacks-added
+    if added==0 then FT:Toast(#free==0 and "The letter is full." or "Nothing could be added.",3)
+    else FT:Toast(count.." "..name.." added"..(left>0 and (" ("..left.." stack"..(left==1 and "" or "s").." didn't fit)") or "")..".",3) end
+end
+local hookedButtons=setmetatable({},{__mode="k"})
+function Mail:HookBagButtons()
+    local function frame(f)
+        -- Closed bags hand out empty slots: only look at open ones.
+        if not f or type(f.EnumerateValidItems)~="function" or not f:IsShown() then return end
+        for _,b in f:EnumerateValidItems() do
+            if type(b)=="table" and not hookedButtons[b] and b.HookScript then
+                hookedButtons[b]=true
+                b:HookScript("OnClick",function(owner) if Mail:AllOn() and sendOpen() then pcall(Mail.AttachAll,Mail,owner) end end)
+            end
+        end
+    end
+    frame(_G.ContainerFrameCombinedBags)
+    for i=1,13 do frame(_G["ContainerFrame"..i]) end
+    if not self.bagShowHooked then
+        self.bagShowHooked=true
+        local function watch(f) if f and f.HookScript then f:HookScript("OnShow",function() if Mail:AllOn() and sendOpen() then C_Timer.After(0,function() Mail:HookBagButtons() end) end end) end end
+        watch(_G.ContainerFrameCombinedBags)
+        for i=1,13 do watch(_G["ContainerFrame"..i]) end
+    end
+end
 FT:RegisterModule("MailAlts",Mail)
 local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN"); events:RegisterEvent("MAIL_SHOW"); events:RegisterEvent("MAIL_SEND_SUCCESS")
@@ -332,5 +406,6 @@ events:SetScript("OnEvent",function(_,event)
         if Mail:On() then Mail:Hook(); Mail:Refresh() end
         if Mail:GoldOn() then Mail:HookGold() end
         if FT.dbReady then Mail:HookRemember(); Mail:FillName(); C_Timer.After(0,function() Mail:FocusName() end) end
+        if Mail:AllOn() then Mail:HookBagButtons() end
     end
 end)

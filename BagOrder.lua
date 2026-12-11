@@ -264,7 +264,7 @@ function Order:Refresh()
     page.before:SetText(combined and "Before the October 8 update, bags started top left."
         or "Each bag starts in this corner.")
     for i=n+1,#p.cells do p.cells[i]:Hide() end
-    p.caption:ClearAllPoints(); p.caption:SetPoint("TOPLEFT",p.grid,"BOTTOMLEFT",0,-8)
+    p.caption:ClearAllPoints(); p.caption:SetPoint("TOPLEFT",p.grid,"BOTTOMLEFT",0,-12)
     if FT.RefreshDock and page.frame:IsShown() then FT:RefreshDock(page.frame) end
 end
 local page={}
@@ -272,35 +272,37 @@ Order.page=page
 function page:Open()
     if not self.frame then
         local hub=FT:HubOf("BagsOrder"); local width=hub and hub.width or 540
-        local frame=FT:Window("ForeverToolsBagsOrder","Bag order",width,440); self.frame=frame
+        local frame=FT:Window("ForeverToolsBagsOrder","Bag order",width,480); self.frame=frame
         FT:PageInfo(frame,"Bag order","Your bag slots run in one line: backpack, then bags 1 to 4. Pick where it starts, where loot goes, and where Clean Up packs.")
         local hint=FT:Label(frame,"Pick where your bag slots start, where loot goes, and where Clean Up packs. The example shows each choice.",12)
         hint:SetPoint("TOPLEFT",24,-62); hint:SetWidth(width-48); hint:SetTextColor(.66,.59,.48)
         local L,COL=24,280
-        local function heading(text,y,icon)
-            local h=FT:Label(frame,text,15,true); h:SetPoint("TOPLEFT",L,y); h:SetTextColor(1,.82,0)
-            FT:SectionHeading(h,icon,40)
+        -- 1.15: more room between sections; headings the width of their
+        -- column, so none runs into the example on the right.
+        local function heading(text,y,icon,x,total)
+            local h=FT:Label(frame,text,15,true); h:SetPoint("TOPLEFT",x or L,y); h:SetTextColor(1,.82,0)
+            FT:SectionHeading(h,icon,nil,nil,total or COL)
             return h
         end
-        self.startHeading=heading("Where your backpack starts",-104,"INV_Misc_Bag_08")
-        self.game=FT:QuietButton(frame,"Game's own",COL,26); self.game:SetPoint("TOPLEFT",L,-130)
+        self.startHeading=heading("Where your backpack starts",-108,"INV_Misc_Bag_08")
+        self.game=FT:QuietButton(frame,"Game's own",COL,28); self.game:SetPoint("TOPLEFT",L,-142)
         self.game:SetScript("OnClick",function() Order:Set("order","game") end)
         FT:Tooltip(self.game,"Game's own","Let the game decide (bottom right since October 8).")
         self.corners={}
         for i,corner in ipairs(CORNERS) do
-            local b=FT:QuietButton(frame,cornerText[corner].label,136,26)
-            b:SetPoint("TOPLEFT",L+((i-1)%2)*144,-160-math.floor((i-1)/2)*30)
+            local b=FT:QuietButton(frame,cornerText[corner].label,136,28)
+            b:SetPoint("TOPLEFT",L+((i-1)%2)*144,-176-math.floor((i-1)/2)*34)
             b:SetScript("OnClick",function() Order:Set("order",corner) end)
             FT:Tooltip(b,"Start: "..cornerText[corner].label,function() return Order:CornerTooltip(corner) end)
             self.corners[corner]=b
         end
         local before=FT:Label(frame,"",12); self.before=before
-        before:SetPoint("TOPLEFT",L,-224); before:SetWidth(COL); before:SetTextColor(.66,.59,.48)
+        before:SetPoint("TOPLEFT",L,-248); before:SetWidth(COL); before:SetTextColor(.66,.59,.48)
         local function pair(key,y,title,options)
             heading(title,y,key=="insert" and "INV_Misc_Coin_02" or "INV_Misc_Note_04")
             self[key]={}
             for i,o in ipairs(options) do
-                local b=FT:QuietButton(frame,o[2],136,26); b:SetPoint("TOPLEFT",L+(i-1)*144,y-26)
+                local b=FT:QuietButton(frame,o[2],136,28); b:SetPoint("TOPLEFT",L+(i-1)*144,y-34)
                 if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
                 b:SetScript("OnClick",function() Order:Set(key,o[1]) end)
                 FT:Tooltip(b,o[2],o[3])
@@ -308,32 +310,32 @@ function page:Open()
             end
         end
         local remembered=" A game setting: every character on this profile gets it."
-        pair("insert",-266,"New loot goes into",{
+        pair("insert",-298,"New loot goes into",{
             {"backpack","Backpack first","Backpack first, then bag 1, 2... The game's normal way."..remembered},
             {"lastbag","Last bag first","Last bag first, backpack last."..remembered},
         })
-        pair("cleanup",-326,"Clean Up packs into",{
+        pair("cleanup",-376,"Clean Up packs into",{
             {"lastbag","Last bag first","Clean Up packs toward your last bag. Free slots end in the backpack."..remembered},
             {"backpack","Backpack first","Clean Up packs toward your backpack. Free slots end in the last bag."..remembered},
         })
         local note=FT:Label(frame,"Only the order changes. Items and the bag's look stay.",12)
-        note:SetPoint("TOPLEFT",L,-388); note:SetWidth(width-48); note:SetTextColor(.66,.59,.48)
+        note:SetPoint("TOPLEFT",L,-448); note:SetWidth(width-48); note:SetTextColor(.66,.59,.48)
         -- The example, on the right.
         local R=L+COL+26
-        local h=FT:Label(frame,"Example",15,true); h:SetPoint("TOPLEFT",R,-104); h:SetTextColor(1,.82,0)
-        local p=CreateFrame("Frame",nil,frame); p:SetPoint("TOPLEFT",R,-130); p:SetSize(width-R-24,250)
+        heading("Example",-108,"INV_Misc_Bag_10",R,width-R-24)
+        local p=CreateFrame("Frame",nil,frame); p:SetPoint("TOPLEFT",R,-142); p:SetSize(width-R-24,250)
         p.grid=CreateFrame("Frame",nil,p); p.grid:SetPoint("TOPLEFT")
         p.cells={}
-        p.caption=CreateFrame("Frame",nil,p); p.caption:SetSize(width-R-24,110)
+        p.caption=CreateFrame("Frame",nil,p); p.caption:SetSize(width-R-24,120)
         local names={"Backpack","Bag 1","Bag 2","Bag 3","Bag 4"}
         for i,name in ipairs(names) do
-            local x,y=((i-1)%2)*84,-math.floor((i-1)/2)*15
+            local x,y=((i-1)%2)*84,-math.floor((i-1)/2)*17
             local sq=p.caption:CreateTexture(nil,"ARTWORK"); sq:SetSize(10,10); sq:SetPoint("TOPLEFT",x,y-2)
             local c=BAG_COLORS[i]; sq:SetColorTexture(c[1],c[2],c[3],1)
             local l=FT:Label(p.caption,name,11); l:SetPoint("TOPLEFT",x+14,y); l:SetTextColor(.85,.80,.70)
         end
         local keyText=FT:Label(p.caption,"Bright: items after Clean Up.\n1: backpack's first slot.\nOutline: where loot goes next.",11)
-        keyText:SetPoint("TOPLEFT",0,-50); keyText:SetWidth(width-R-24); keyText:SetTextColor(.66,.59,.48)
+        keyText:SetPoint("TOPLEFT",0,-60); keyText:SetWidth(width-R-24); keyText:SetTextColor(.66,.59,.48)
         self.preview=p
     end
     Order:Refresh(); self.frame:Show()

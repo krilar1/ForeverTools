@@ -27,16 +27,30 @@ local function num(v) if not secret(v) and type(v)=="number" then return v end e
 local function now() return GetTime and GetTime() or 0 end
 local BARS={"ActionButton","MultiBarBottomLeftButton","MultiBarBottomRightButton","MultiBarRightButton","MultiBarLeftButton","MultiBar5Button","MultiBar6Button","MultiBar7Button"}
 local DEFAULT_COLOR={1,.2,.15}
+-- Running out (the buff is still on, a few seconds left): always amber, so
+-- it can't be mistaken for "missing" in the mark's own color.
+local RUNOUT_COLOR={1,.72,.12}
+M.RUNOUT_COLOR=RUNOUT_COLOR
 M.WHEN={{"missing","Not up","The mark shows while the buff or debuff is missing.","Spell_ChargeNegative"},
-    {"refresh","Not up or running out","The mark shows while it is missing, or has less time left than you choose.","INV_Misc_PocketWatch_01"},
+    {"refresh","Not up or running out","The mark shows while it is missing (in its own color), or amber while it has less time left than you choose.","INV_Misc_PocketWatch_01"},
     {"up","While up","The mark shows while the buff or debuff is there.","Spell_ChargePositive"},
-    {"ready","Ready to use","The mark shows while the spell is off cooldown and you can cast it.","Ability_Rogue_Sprint"}}
+    {"ready","Ready to use","The mark shows while the spell is off cooldown and you can cast it.","Ability_Rogue_Sprint"},
+    {"foe","Ready on undead or demons","Paladins: the mark shows while the spell is ready and your target is undead or a demon (Exorcism, Holy Wrath, Turn Undead).","Spell_Holy_Excorcism_02",class="PALADIN"}}
+-- "When" choices for your class (some are for one class only).
+function M:WhenChoices()
+    local class=self:Class(); local out={}
+    for _,c in ipairs(self.WHEN) do if not c.class or c.class==class then out[#out+1]=c end end
+    return out
+end
+-- Marks that wait for a cooldown: "Ready to use" and "Ready on undead or demons".
+local function readyKind(when) return when=="ready" or when=="foe" end
+M.ReadyKind=readyKind
 M.UNITS={{"player","On me","A buff (or anything) on you.","Spell_Holy_PowerWordShield"},{"target","On my target","Your own debuff on your target. Other players' debuffs don't count.","Ability_Hunter_SniperShot"},
     {"mainhand","Main-hand weapon","A weapon enchant you put on: Rockbiter, Flametongue, Windfury, a poison, an oil or a sharpening stone.","INV_Sword_04"},
     {"offhand","Off-hand weapon","The same, on your off-hand weapon.","Ability_DualWield"}}
 M.SHOW={{"always","Always","Whenever it is true.","Spell_Holy_MindVision"},{"combat","In combat","Only while you are in a fight.","Ability_DualWield"},{"enemy","With an enemy target","Only while you target an enemy you can attack.","Ability_Hunter_SniperShot"}}
 M.STYLES={{"glow","Glow","A soft glow around the button."},{"border","Border","A solid line on the button's edge."},{"corners","Corners","Brackets on the four corners."},{"fill","Tint","The icon tinted in the color, with a thin edge."}}
-M.SECS={{2,"2 seconds"},{3,"3 seconds"},{4,"4 seconds"},{5,"5 seconds"},{8,"8 seconds"},{10,"10 seconds"},{15,"15 seconds"},{30,"30 seconds"},{60,"1 minute"}}
+M.SECS={{1,"1 second"},{2,"2 seconds"},{3,"3 seconds"},{4,"4 seconds"},{5,"5 seconds"},{8,"8 seconds"},{10,"10 seconds"},{15,"15 seconds"},{20,"20 seconds"},{30,"30 seconds"},{45,"45 seconds"},{60,"1 minute"},{90,"1.5 minutes"},{120,"2 minutes"}}
 M.STRENGTH={{"soft","Soft","See-through, calm."},{"medium","Medium","Clear but not loud."},{"bright","Bright","Strong neon color."}}
 local SCALE={soft=.45,medium=.72,bright=1}
 local function label(list,value) for _,c in ipairs(list) do if c[1]==value then return c[2] end end return list[1][2] end
@@ -50,7 +64,7 @@ M.SUGGEST={
     WARLOCK={{"Demon Skin","player","missing"},{"Demon Armor","player","missing"},{"Corruption","target","missing"},{"Curse of Agony","target","missing"},{"Immolate","target","missing"}},
     HUNTER={{"Hunter's Mark","target","missing"},{"Serpent Sting","target","missing"},{"Aspect of the Hawk","player","missing"}},
     DRUID={{"Mark of the Wild","player","missing"},{"Thorns","player","missing"},{"Faerie Fire","target","missing"},{"Moonfire","target","missing"},{"Rip","target","missing"}},
-    PALADIN={{"Seal of Righteousness","player","refresh",3},{"Seal of the Crusader","player","refresh",3},{"Blessing of Might","player","missing"},{"Devotion Aura","player","missing"}},
+    PALADIN={{"Exorcism","target","foe"},{"Seal of Righteousness","player","refresh",3},{"Seal of the Crusader","player","refresh",3},{"Blessing of Might","player","missing"},{"Devotion Aura","player","missing"}},
     SHAMAN={{"Lightning Shield","player","missing"},{"Flame Shock","target","missing"},{"Rockbiter Weapon","mainhand","refresh",30},{"Flametongue Weapon","mainhand","refresh",30},
         {"Frostbrand Weapon","mainhand","refresh",30},{"Windfury Weapon","mainhand","refresh",30}},
 }
@@ -118,7 +132,8 @@ local FIGHT={
 function M:DefaultShow(name,unit,when)
     if PREP[name] then return "always" end
     if FIGHT[name] then return "combat" end
-    if unit=="target" or when=="ready" then return "combat" end
+    if when=="foe" then return "enemy" end
+    if unit=="target" or readyKind(when) then return "combat" end
     if unit=="mainhand" or unit=="offhand" then return "always" end
     -- From the tooltip: "for 30 min" or "1 hour" means you put it up before a fight.
     local known=self:Known(name)
@@ -153,7 +168,7 @@ function M:List()
     if type(s.marks[c])~="table" then s.marks[c]={} end
     return s.marks[c]
 end
-local valid={strength={soft=true,medium=true,bright=true},when={missing=true,refresh=true,up=true,ready=true},unit={player=true,target=true,mainhand=true,offhand=true},show={always=true,combat=true,enemy=true},style={glow=true,border=true,corners=true,fill=true}}
+local valid={strength={soft=true,medium=true,bright=true},when={missing=true,refresh=true,up=true,ready=true,foe=true},unit={player=true,target=true,mainhand=true,offhand=true},show={always=true,combat=true,enemy=true},style={glow=true,border=true,corners=true,fill=true}}
 -- A mark with every field in order (old or imported ones too). nil: unusable.
 function M:Clean(m)
     if type(m)~="table" or type(m.spell)~="string" or m.spell=="" then return nil end
@@ -167,6 +182,7 @@ function M:Clean(m)
     if type(m.color)~="table" then m.color={unpack(DEFAULT_COLOR)} end
     for i=1,3 do local v=tonumber(m.color[i]); m.color[i]=(v and v==v) and math.max(0,math.min(1,v)) or DEFAULT_COLOR[i] end
     if type(m.pulse)~="boolean" then m.pulse=false end
+    if m.ring~=nil and type(m.ring)~="boolean" then m.ring=nil end
     if type(m.on)~="boolean" then m.on=true end
     if m.id~=nil and type(m.id)~="number" then m.id=nil end
     return m
@@ -280,6 +296,14 @@ function M:Rescan()
         end
     end
     self.byName=byName
+    -- One-at-a-time buffs (seals, auras, aspects, blessings, armors): every
+    -- button of the kind, so a missing one glows on all of them.
+    local byFamily={}
+    for name,list in pairs(byName) do
+        local fam=self:Family(name)
+        if fam then local f=byFamily[fam]; if not f then f={}; byFamily[fam]=f end; for _,b in ipairs(list) do f[#f+1]=b end end
+    end
+    self.byFamily=byFamily
 end
 -- /ft markdebug: what each bar button holds.
 function M:DebugButtons()
@@ -300,7 +324,7 @@ function M:DebugButtons()
     end end
 end
 -- The look laid over a button: built once per button, each style once.
-local RINGS={{1,1},{2,.55},{2,.28},{2,.12}}
+-- (1.15: the glow style uses Media\\MarkRing.tga and MarkRingGlow.tga now)
 local function edges(o,parent,size,offset,alpha,list,layer)
     for _,edge in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
         local t=o:CreateTexture(nil,layer or "OVERLAY",nil,7)
@@ -344,12 +368,19 @@ end
 local builders={
     glow=function(o)
         local list={}
-        if not hasFrame() then local offset=0; for _,ring in ipairs(RINGS) do edges(o,o,ring[1],offset+ring[1],ring[2],list); offset=offset+ring[1] end; return list end
-        -- A bright ring three pixels thick (each ring once more added on top,
-        -- so the color is strong), a soft glow just inside it, and halos out.
-        for _,g in ipairs({0,1}) do frameCopy(o,g,1,list); frameCopy(o,g,1,list,true) end
-        frameCopy(o,-2,.3,list,true)
-        frameCopy(o,3,.6,list,true); frameCopy(o,5,.3,list,true); frameCopy(o,7,.12,list,true)
+        -- 1.15: the same line and glow as the time-left outline (Lars), the
+        -- size of the button's own frame: a thin line on the edge and a soft
+        -- glow fading both ways from it.
+        do
+            local media="Interface\\AddOns\\"..FT.name.."\\Media\\"
+            local w=o:GetWidth(); local k=(type(w)=="number" and not secret(w) and w>0) and w/45 or 1
+            for _,part in ipairs({{"MarkRingGlow.tga",5,.68,5},{"MarkRing.tga",0,1,7}}) do
+                local grow=part[2]-2*k
+                local t=o:CreateTexture(nil,"OVERLAY",nil,part[4]); t:SetTexture(media..part[1])
+                t:SetPoint("TOPLEFT",o,"TOPLEFT",-grow,grow); t:SetPoint("BOTTOMRIGHT",o,"BOTTOMRIGHT",k+grow,-grow)
+                t.baseAlpha=part[3]; list[#list+1]=t
+            end
+        end
         return list
     end,
     border=function(o)
@@ -376,6 +407,118 @@ local builders={
         return list
     end,
 }
+-- 1.15: time left. A rounded ring in the button's shape (the mark's own
+-- look: its color, a glow for the glow style) that the game sweeps away
+-- clockwise from 12 o'clock as the time runs down: full when cast, gone when
+-- the buff ends. A Cooldown swipe with a ring texture, so the game animates
+-- it smoothly with no work for us each frame; only the color changes (orange
+-- then red in the warning seconds).
+local RING="Interface\\AddOns\\"..FT.name.."\\Media\\MarkRing.tga"
+local RING_GLOW="Interface\\AddOns\\"..FT.name.."\\Media\\MarkRingGlow.tga"
+local function sweep(o,file,grow,level)
+    local cd=CreateFrame("Cooldown",nil,o)
+    -- Same placement as the mark's own frame copies (the button frame sits
+    -- a pixel right and down of the icon), so ring and glow line up with it.
+    -- 1.15: drawn 2 px in from the button's edge (per 45 px), the size of
+    -- the outline on the other buttons (Lars).
+    local w=o:GetWidth(); local k=(type(w)=="number" and not secret(w) and w>0) and w/45 or 1
+    local extra=k; grow=grow-2*k
+    cd:SetPoint("TOPLEFT",o,"TOPLEFT",-grow,grow); cd:SetPoint("BOTTOMRIGHT",o,"BOTTOMRIGHT",extra+grow,-grow)
+    cd:SetFrameLevel(o:GetFrameLevel()+level)
+    cd:SetSwipeTexture(file); cd:SetDrawSwipe(true)
+    if cd.SetDrawEdge then cd:SetDrawEdge(false) end
+    if cd.SetDrawBling then cd:SetDrawBling(false) end
+    if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
+    if cd.SetReverse then cd:SetReverse(false) end
+    cd.noCooldownCount=true; cd.noOCC=true
+    cd:EnableMouse(false); cd:Hide()
+    return cd
+end
+local function drainParts(o)
+    if o.drain then return o.drain end
+    local d={}
+    d.track=o:CreateTexture(nil,"OVERLAY",nil,5); d.track:SetTexture(RING); do local w=o:GetWidth(); local extra=(type(w)=="number" and not secret(w) and w>0) and w/45 or 1; d.track:SetPoint("TOPLEFT",o,"TOPLEFT",2*extra,-2*extra); d.track:SetPoint("BOTTOMRIGHT",o,"BOTTOMRIGHT",extra-2*extra,2*extra) end; d.track:SetVertexColor(0,0,0,.35); d.track:Hide()
+    d.glow=sweep(o,RING_GLOW,5,1)
+    d.ring=sweep(o,RING,0,2)
+    o.drain=d
+    return d
+end
+local function drainShow(o,on)
+    local d=on and drainParts(o) or o.drain
+    if not d then return end
+    d.track:SetShown(on)
+    if not on then d.ring:Hide(); d.glow:Hide(); d.start=nil; d.dur=nil; d.c=nil end
+end
+-- Start the sweep (only when the buff's start or length really changed).
+local function drainStart(o,start,dur)
+    local d=o.drain; if not d then return end
+    if d.start and math.abs(d.start-start)<.25 and math.abs((d.dur or 0)-dur)<.25 then return end
+    d.start,d.dur=start,dur
+    for _,cd in ipairs({d.ring,d.glow}) do cd:SetCooldown(start,dur); cd:Show() end
+end
+-- Colors only: the mark's color, turning orange then red in the warning seconds.
+local function drainDraw(o,f,left)
+    local d=o.drain; if not d then return end
+    local cr,cg,cb
+    local warn=o.warn or 0
+    if left and warn>0 and left<=warn then
+        local k=math.max(0,math.min(1,left/warn))
+        cr,cg,cb=1,.15+(.72-.15)*k,.1+(.12-.1)*k
+    else
+        -- The mark's color; the default red becomes a soft gold here (red
+        -- reads as "running out", Lars).
+        local c=o.ringColor or DEFAULT_COLOR
+        if math.abs(c[1]-DEFAULT_COLOR[1])<.01 and math.abs(c[2]-DEFAULT_COLOR[2])<.01 and math.abs(c[3]-DEFAULT_COLOR[3])<.01 then c={1,.82,.35} end
+        cr,cg,cb=c[1],c[2],c[3]
+    end
+    local scale=math.min(1,o.scale or 1)
+    -- The glow texture is shaped like the mark's own glow (halos out to
+    -- 7 px): full for the glow style, half for tint.
+    local glowA=(o.ringStyle=="glow" and .68 or (o.ringStyle=="fill" and .36 or 0))*scale
+    local ckey=math.floor(cr*40+.5)..":"..math.floor(cg*40+.5)..":"..math.floor(cb*40+.5)..":"..math.floor(glowA*20)
+    if d.c==ckey then return end
+    d.c=ckey
+    d.ring:SetSwipeColor(cr,cg,cb,scale)
+    d.glow:SetSwipeColor(cr,cg,cb,glowA)
+    d.glow:SetAlpha(glowA>0 and 1 or 0)
+end
+M.DrainDraw=drainDraw
+-- What's new "Show me": a sample button with the time-left outline,
+-- running out over 8 seconds and starting again (gold, then orange and red
+-- in the last 3). Works with spell marks off; touches nothing else.
+function M:WhatsNewDemo(body,on)
+    local d=self.newsDemo
+    if not on then
+        if d then d.o:SetScript("OnUpdate",nil); drainShow(d.o,false); d:Hide() end
+        return
+    end
+    if not d then
+        d=CreateFrame("Frame",nil,body); d:SetSize(216,48)
+        d.button=CreateFrame("Frame",nil,d); d.button:SetSize(44,44); d.button:SetPoint("LEFT",4,0)
+        d.icon=d.button:CreateTexture(nil,"ARTWORK"); d.icon:SetAllPoints(); d.icon:SetTexture("Interface\\Icons\\Spell_Holy_HolyBolt")
+        d.icon:SetTexCoord(.07,.93,.07,.93)
+        d.o=CreateFrame("Frame",nil,d.button); d.o:SetAllPoints(d.button); d.o:SetFrameLevel(d.button:GetFrameLevel()+2)
+        d.name=FT:Label(d,"A buff you marked",12); d.name:SetPoint("TOPLEFT",d.button,"TOPRIGHT",12,-6)
+        d.left=FT:Label(d,"",11); d.left:SetPoint("TOPLEFT",d.name,"BOTTOMLEFT",0,-4); d.left:SetTextColor(.66,.59,.48)
+        self.newsDemo=d
+    end
+    d:SetParent(body); d:ClearAllPoints(); d:SetPoint("TOPLEFT"); d:Show()
+    local o,dur=d.o,8
+    o.ringColor=DEFAULT_COLOR; o.warn=3; o.ringStyle="glow"; o.scale=1; o.window=dur
+    local function start()
+        local t=now(); o.endsAt=t+dur
+        drainShow(o,true); o.drain.start=nil; o.drain.c=nil; drainStart(o,t,dur)
+    end
+    start()
+    o:SetScript("OnUpdate",function(f)
+        local left=f.endsAt-now()
+        if left<=-.6 then start(); return end
+        left=math.max(0,left)
+        drainDraw(f,left/dur,left)
+        d.left:SetText(left>0 and string.format("%.0f s left",math.ceil(left)) or "Gone")
+    end)
+    return 216,48
+end
 function M:Overlay(button)
     local o=self.overlays[button]
     if o then return o end
@@ -393,36 +536,80 @@ function M:Overlay(button)
     fadeOut:SetScript("OnFinished",function() holder:SetAlpha(1); o:Hide(); if o.pulse:IsPlaying() then o.pulse:Stop() end; o:SetAlpha(1) end)
     o.fadeIn,o.fadeOut=fadeIn,fadeOut
     o.parts={}
-    local pulse=o:CreateAnimationGroup(); pulse:SetLooping("BOUNCE")
-    local fade=pulse:CreateAnimation("Alpha"); fade:SetFromAlpha(1); fade:SetToAlpha(.35); fade:SetDuration(.7); fade:SetSmoothing("IN_OUT")
+    -- Pulse: worked out each frame (see tick) instead of a looping
+    -- animation. The game's bouncing animation showed one frame at full
+    -- light each time it turned, so pulsing marks flickered.
+    local pulse={}
+    pulse.IsPlaying=function() return pulse.start~=nil end
+    pulse.Play=function() pulse.start=now(); pulse.a=nil; o:SetScript("OnUpdate",M.MarkTick) end
+    pulse.Stop=function() pulse.start=nil; pulse.a=nil; o:SetAlpha(1); if not o.endsAt then o:SetScript("OnUpdate",nil) end end
     o.pulse=pulse
     o:Hide()
     self.overlays[button]=o
     return o
 end
 local ramp -- below, with UpdateAll
+-- /ft markdebug: what changed on the bars in the last 10 seconds (to find
+-- flicker). Small ring of entries; costs nothing when nothing changes.
+M.log={}; M.updates={}
+local function logChange(o,what)
+    local t=GetTime and GetTime() or 0
+    local b=o and o.holder and o.holder:GetParent()
+    local name=b and b.GetName and b:GetName() or "?"
+    local log=M.log; log[#log+1]={t,name,what}
+    if #log>80 then table.remove(log,1) end
+end
 function M:Paint(o,m)
     if o.style~=m.style then
         for key,list in pairs(o.parts) do if key~=m.style then for _,t in ipairs(list) do t:Hide() end end end
         if not o.parts[m.style] then o.parts[m.style]=builders[m.style](o) end
-        for _,t in ipairs(o.parts[m.style]) do t:Show() end
-        o.style=m.style
+        if not o.draining then for _,t in ipairs(o.parts[m.style]) do t:Show() end end
+        o.style=m.style; o.paintKey=nil
     end
-    local c=m.color
+    local ends=self.ends[m]
+    local c=ends and RUNOUT_COLOR or m.color
     local scale=SCALE[m.strength] or 1
-    for _,t in ipairs(o.parts[m.style]) do t:SetVertexColor(c[1],c[2],c[3]); t:SetAlpha(math.min(1,t.baseAlpha*scale)) end
-    o.scale=scale; o.endsAt=self.ends[m]; o.window=m.secs
-    if o.endsAt then o.rampWait=0; ramp(o,0); if o.endsAt then o:SetScript("OnUpdate",ramp) end
-    else o:SetScript("OnUpdate",nil) end
+    -- Only touch the textures when the look changes: painting the same
+    -- look again on every buff/cooldown event made the mark shimmer.
+    local key=m.style..":"..c[1]..","..c[2]..","..c[3]..":"..scale..":"..(ends and "r" or "m")
+    if o.paintKey~=key then
+        logChange(o,"look "..(ends and "running out" or "missing")..(o:IsShown() and "" or " (shown)"))
+        o.paintKey=key; o.rampK=nil
+        for _,t in ipairs(o.parts[m.style]) do t:SetVertexColor(c[1],c[2],c[3]); t:SetAlpha(math.min(1,t.baseAlpha*scale)) end
+    end
+    o.scale=scale; o.window=m.secs
+    o.ringColor=m.color; o.warn=m.secs or 0; o.ringStyle=m.style
+    if ends then o.window=self:Span(m,ends) end
+    if ends then
+        if not o.draining then
+            o.draining=true
+            for _,t in ipairs(o.parts[m.style]) do t:Hide() end
+            drainShow(o,true)
+        end
+        if o.endsAt~=ends then o.endsAt=ends end
+        drainStart(o,ends-o.window,o.window)
+        ramp(o)
+        o:SetScript("OnUpdate",M.MarkTick)
+    else
+        if o.draining then
+            o.draining=nil; drainShow(o,false)
+            for _,t in ipairs(o.parts[m.style]) do t:Show() end
+        end
+        if o.endsAt then o.endsAt=nil; o.paintKey=nil; for _,t in ipairs(o.parts[m.style]) do t:SetAlpha(math.min(1,t.baseAlpha*scale)) end end
+        if not o.pulse.start then o:SetScript("OnUpdate",nil) end
+    end
     -- Fade in (Settings > Fade in and out): only when it was not showing.
     if o.fadeOut:IsPlaying() then o.fadeOut:Stop(); if self:Settings().fade then o.fadeIn:Play() end
     elseif not o:IsShown() and self:Settings().fade and not self.noFade then o.fadeIn:Play() end
+    if not o:IsShown() then logChange(o,"on") end
     o:Show()
     if m.pulse then if not o.pulse:IsPlaying() then o.pulse:Play() end
-    elseif o.pulse:IsPlaying() then o.pulse:Stop(); o:SetAlpha(1) end
+    elseif o.pulse:IsPlaying() then o.pulse:Stop() end
 end
 function M:Unpaint(o)
-    o.endsAt=nil; o:SetScript("OnUpdate",nil)
+    if o:IsShown() and not o.fadeOut:IsPlaying() then logChange(o,"off") end
+    o.endsAt=nil; o.rampK=nil; o:SetScript("OnUpdate",nil)
+    if o.draining then o.draining=nil; drainShow(o,false); for _,t in ipairs(o.parts[o.style] or {}) do t:Show() end end
     if o.fadeIn:IsPlaying() then o.fadeIn:Stop(); o.holder:SetAlpha(1) end
     if o:IsShown() and self:Settings().fade and not self.noFade then
         if not o.fadeOut:IsPlaying() then o.fadeOut:Play() end
@@ -454,8 +641,27 @@ function M:Weapon(m)
     if expires then self.seen[m.unit..":"..m.watch]={expires=expires} end
     return true,expires
 end
+-- Paladin auras sit on the stance bar: which one is on comes from there,
+-- also in fights (the buff itself can be hidden, and the game swaps it for a
+-- new copy now and then, which looked like it had come off).
+-- Returns the active aura's name, false (none on), or nil (can't tell).
+function M:ActiveForm()
+    if not (GetNumShapeshiftForms and GetShapeshiftFormInfo) then return nil end
+    local okN,n=pcall(GetNumShapeshiftForms); n=okN and num(n)
+    if not n then return nil end
+    for i=1,n do
+        local ok,_,active,_,id=pcall(GetShapeshiftFormInfo,i)
+        if not ok or secret(active) then return nil end
+        if active then return spellName(id) or nil end
+    end
+    return false
+end
 function M:Aura(m)
     local unit=m.unit
+    if unit=="player" and not (self.fake and self.fake[unit..":"..m.watch]) and self:Class()=="PALADIN" and self:Family(m.watch)=="paladinAura" then
+        local form=self:ActiveForm()
+        if form~=nil then return form==m.watch,math.huge end
+    end
     -- Test mode: a pretend buff that runs out by itself (see M:Test).
     local fake=self.fake and self.fake[unit..":"..m.watch]
     if fake then return fake.expires>now(),fake.expires end
@@ -586,9 +792,32 @@ end
 -- lasted last time), and its cooldown runs.
 function M:NoteCast(id)
     local name=spellName(id); if not name then return end
+    -- 1.15: only spells you cast. Seal of Command's hits are a spell of the
+    -- same name that isn't in your spellbook; each hit counted as casting
+    -- the seal again and restarted its mark (Lars: spam in fights).
+    if IsPlayerSpell then
+        local ok,known=pcall(IsPlayerSpell,id)
+        if ok and not secret(known) and known==false and not (IsSpellKnown and select(2,pcall(IsSpellKnown,id))==true) then return end
+    end
+    if M.FOE_SPELLS[name] then self.castTarget=self.targetToken; self:LearnFromCast(name) end
     local t=now(); local changed=false
+    local fam=self:Family(name)
+    -- A Judgement does not use up your seal in Forever (it keeps its time
+    -- and charges), so its mark stays. When the seal does go, the game still
+    -- tells which aura went, also in a fight (UNIT_AURA above).
+    if fam then
+        local d=self:Duration(name) or self:DescDuration(id,name)
+        self.familyCast[fam]={name=name,expires=d and t+d or nil}; changed=true
+        -- 1.15: the one of that kind you had on is gone now (a new seal
+        -- replaces the old one). In a fight the game hides that, and the old
+        -- one's "running out" mark kept glowing until its time ended.
+        for key,rec in pairs(self.seen) do
+            local other=key:match("^player:(.+)$")
+            if other and other~=name and self:Family(other)==fam and fam~="blessing" then rec.gone=true; rec.expires=nil end
+        end
+    end
     for _,m in ipairs(self:List()) do
-        if m.on and m.watch==name and m.when~="ready" then
+        if m.on and m.watch==name and not readyKind(m.when) then
             local key=m.unit..":"..name
             local rec={guid=m.unit=="target" and targetGUID() or nil}
             -- Recast on the same unit: the game keeps the aura's number.
@@ -610,13 +839,15 @@ function M:NoteCast(id)
             end
             self.seen[key]=rec; changed=true
         end
-        if m.on and m.when=="ready" and m.spell==name then
+        if m.on and readyKind(m.when) and m.spell==name then
             local cd=GetSpellBaseCooldown and select(2,pcall(GetSpellBaseCooldown,id))
             if num(cd) and cd>1500 then self.readyAt[name]=t+cd/1000 end
             changed=true
         end
     end
-    if changed then self:Queue(.05) end
+    -- A mark you just answered (cast the seal) goes at once, without the
+    -- wait or the fade.
+    if changed then self.castAt=t; self:Queue(.02) end
 end
 function M:Ready(m)
     local id=m.id or (self:Known(m.spell) or {}).value
@@ -643,14 +874,165 @@ function M:Ready(m)
     if usable==false then return false end
     return ready
 end
+-- Your target is an undead or demon you can attack (Exorcism and friends).
+-- 1.15: in dungeons the game can hide a mob's type (and whether you can
+-- attack it) from addons. Every type we do read is remembered by the mob's
+-- NPC number and name (`FT.db.foeTypes`), so a mob seen once out in the
+-- world, or before the game hid it, is known later. A mob we can't tell
+-- at all: no glow.
+local FOE_TYPES={Undead=true,Demon=true}
+local function npcID(guid) return guid and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) end
+-- Read and remember a unit's type (nameplates, mouseover, target). In a
+-- fight the game hides it, so mobs are learned while you see them before
+-- the pull. Nameplates also keep their own answer, so the target can be
+-- matched to its plate in a fight.
+M.plateFoe={}
+function M:LearnFoe(unit)
+    local okT,kind=pcall(UnitCreatureType,unit)
+    kind=okT and txt(kind)
+    if not kind then return nil end
+    if not FOE_TYPES[kind] then
+        for _,id in ipairs({6,3}) do
+            local okN,info=pcall(C_CreatureInfo and C_CreatureInfo.GetCreatureTypeInfo or function() end,id)
+            if okN and type(info)=="table" and info.name==kind then kind=id==6 and "Undead" or "Demon" end
+        end
+    end
+    local yes=FOE_TYPES[kind] and true or false
+    FT.db.foeTypes=type(FT.db.foeTypes)=="table" and FT.db.foeTypes or {}
+    local okG,g=pcall(UnitGUID,unit); local id=npcID(okG and txt(g))
+    local okName,name=pcall(UnitName,unit); name=okName and txt(name)
+    if id then FT.db.foeTypes[id]=yes end
+    if name then FT.db.foeTypes[name]=yes end
+    if unit:find("^nameplate") then self.plateFoe[unit]=yes end
+    return yes
+end
+-- Exorcism, Holy Wrath and Turn Undead only land on undead or demons: a
+-- cast that went off proves the target is one, even when the game hides
+-- its type. Remembered for next time.
+M.FOE_SPELLS={Exorcism=true,["Holy Wrath"]=true,["Turn Undead"]=true}
+local FOE_SPELLS=M.FOE_SPELLS
+function M:LearnFromCast(name)
+    if not FOE_SPELLS[name] then return end
+    FT.db.foeTypes=type(FT.db.foeTypes)=="table" and FT.db.foeTypes or {}
+    local id=npcID(targetGUID())
+    local okName,n=pcall(UnitName,"target"); n=okName and txt(n)
+    if id then FT.db.foeTypes[id]=true end
+    if n then FT.db.foeTypes[n]=true end
+    for plate in pairs(self.plateFoe) do
+        local ok,same=pcall(UnitIsUnit,"target",plate)
+        if ok and not secret(same) and same then self.plateFoe[plate]=true end
+    end
+    self.castFoe={guid=targetGUID(),t=now()}
+end
+function M:Remembered()
+    local known=type(FT.db.foeTypes)=="table" and FT.db.foeTypes or {}
+    local id=npcID(targetGUID())
+    if id and known[id]~=nil then return known[id],"remembered" end
+    local okName,name=pcall(UnitName,"target"); name=okName and txt(name)
+    if name and known[name]~=nil then return known[name],"remembered" end
+    -- You just hit this target with Exorcism (its name and number hidden).
+    if self.castFoe and self.castFoe.guid==nil and now()-self.castFoe.t<60 and self.castTarget==self.targetToken then return true,"cast" end
+    -- The target's nameplate, seen before the fight.
+    for plate,yes in pairs(self.plateFoe) do
+        local ok,same=pcall(UnitIsUnit,"target",plate)
+        if ok and not secret(same) and same then return yes,"nameplate" end
+    end
+    return nil,"hidden"
+end
+function M:FoeKind()
+    local yes=self:LearnFoe("target")
+    if yes~=nil then return yes,"read" end
+    return self:Remembered()
+end
+function M:Foe()
+    if not (UnitExists and UnitExists("target")) then return false end
+    local okA,can=pcall(UnitCanAttack,"player","target")
+    if okA and not secret(can) and not can then return false end
+    local okD,dead=pcall(UnitIsDead,"target"); if okD and not secret(dead) and dead then return false end
+    -- Can't tell at all: no glow (a wrong glow on a humanoid is worse).
+    return self:FoeKind()==true
+end
+-- Buffs only one of which can be on you at a time (paladin seals and auras,
+-- hunter aspects, mage and warlock armors, shaman shields). With another
+-- one of the same kind on, a "missing" or "running out" mark stays off.
+local ARMORS={["Frost Armor"]="mageArmor",["Ice Armor"]="mageArmor",["Mage Armor"]="mageArmor",["Molten Armor"]="mageArmor",
+    ["Demon Skin"]="lockArmor",["Demon Armor"]="lockArmor",["Fel Armor"]="lockArmor",
+    ["Lightning Shield"]="shield",["Water Shield"]="shield"}
+function M:Family(name)
+    if type(name)~="string" then return nil end
+    if ARMORS[name] then return ARMORS[name] end
+    if name:find("^Seal of ") then return "seal" end
+    if name:find("^Aspect of ") then return "aspect" end
+    -- Long blessings: one of yours on a player at a time (Greater ones too).
+    local b=name:match("^Greater Blessing of (.+)$") or name:match("^Blessing of (.+)$")
+    if b and (b=="Might" or b=="Wisdom" or b=="Kings" or b=="Salvation" or b=="Light" or b=="Sanctuary") then return "blessing" end
+    if self:Class()=="PALADIN" and name:find(" Aura$") then return "paladinAura" end
+end
+M.familyCast={}
+-- Another buff of the same kind on you: true, false, or nil (can't tell).
+function M:OtherUp(name)
+    local fam=self:Family(name); if not fam then return false end
+    if fam=="paladinAura" then
+        local form=self:ActiveForm()
+        if form~=nil then return form~=false and form~=name end
+    end
+    local hidden=false
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i=1,40 do
+            local ok,a=pcall(C_UnitAuras.GetAuraDataByIndex,"player",i,"HELPFUL")
+            if not ok or secret(a) then hidden=true; break end
+            if type(a)~="table" then break end
+            local n=txt(a.name)
+            if not n then hidden=true
+            elseif n~=name and self:Family(n)==fam then
+                -- Blessings: only your own count (another paladin's Kings
+                -- doesn't stand in for your Might).
+                if fam~="blessing" then return true end
+                local src=a.sourceUnit
+                if secret(src) then hidden=true elseif src=="player" then return true end
+            end
+        end
+    else hidden=true end
+    if not hidden then return false end
+    -- Hidden (a fight): the last one of that kind you cast, while it lasts.
+    local last=self.familyCast[fam]
+    if last and last.name~=name and (not last.expires or last.expires>now()) then return true end
+    return nil
+end
 -- Should the mark show? true/false, or nil: keep its look.
+-- How long the buff lasts in all (for the outline): its learned length, or
+-- the time left when this copy was first seen, whichever is longer.
+M.spanFor={}
+function M:Span(m,expires)
+    local d=self.Duration and self:Duration(m.watch) or nil
+    local seen=self.spanFor[m]
+    -- A new copy only when the end moved by more than a second (a fresh
+    -- cast); small changes are the same buff seen again.
+    if not seen or math.abs(seen.e-expires)>1 then seen={e=expires,s=expires-now()}; self.spanFor[m]=seen end
+    return math.max(type(d)=="number" and d or 0,seen.s,0.1)
+end
 function M:State(m)
     if m.when=="ready" then return self:Ready(m) end
+    if m.when=="foe" then return self:Foe() and self:Ready(m) or false end
     local present,expires=self:Aura(m)
+    if present~=true and m.when~="up" and m.unit=="player" and self:OtherUp(m.watch) then return false end
     if present==nil then return nil end
     if m.when=="up" then return present end
     if m.when=="missing" then return not present end
+    -- 1.15: no seal on. Out of a fight, no glow (running around); in one,
+    -- only the seal you used last glows (Righteousness if none yet), not all.
+    if not present and m.unit=="player" and self:Family(m.watch)=="seal" then
+        if not fighting() then return false end
+        local last=self.familyCast and self.familyCast.seal and self.familyCast.seal.name
+        return m.watch==(last or "Seal of Righteousness")
+    end
     if not present then return true end
+    -- 1.15: "Time left outline" (on unless turned off): the mark stays on
+    -- the whole time the buff is up, as an outline that draws back from full
+    -- (just cast) to empty (gone). Otherwise only the last seconds show.
+    if m.when=="refresh" and m.ring~=false and expires and expires~=math.huge and self:Settings().timeRing~=false then
+        return true,expires
+    end
     -- Running out: true, and when it ends (the mark brightens toward then).
     local ending=expires~=nil and expires~=math.huge and expires-now()<=m.secs
     return ending,ending and expires or nil
@@ -748,7 +1130,7 @@ function M:Test(index)
     local t=now()
     local key=m.unit..":"..m.watch
     local total
-    if m.when=="ready" then
+    if readyKind(m.when) then
         self.fakeReady={[m.spell]=t+6}; total=12
     else
         local up=(m.when=="refresh" and m.secs or 0)+6
@@ -757,7 +1139,7 @@ function M:Test(index)
     self.testing=index
     self:ShowArrow(m.spell)
     if self.arrow and self.arrow:IsShown() then self.arrow.text:SetText(m.spell.."\n|cff99ff99Test running|r") end
-    local what=m.when=="ready" and "On cooldown for 6 s, then ready." or m.when=="up" and "Up for "..((m.when=="refresh" and m.secs or 0)+6).." s, then gone."
+    local what=m.when=="foe" and "On cooldown for 6 s, then ready (target an undead or demon)." or m.when=="ready" and "On cooldown for 6 s, then ready." or m.when=="up" and "Up for "..((m.when=="refresh" and m.secs or 0)+6).." s, then gone."
         or m.when=="refresh" and ("Up for "..(m.secs+6).." s: shows "..m.secs.." s before it runs out, and when gone.") or "Up for 6 s, then gone: shows when gone."
     FT:Toast("Testing "..m.spell..". "..what,5)
     self:UpdateAll(); self:RefreshEditor()
@@ -787,17 +1169,39 @@ end
 M.ends={}
 -- Running out: faint at first, brighter as the time runs down, fully lit
 -- when it is gone. Only runs on marks that are running out.
-ramp=function(o,elapsed)
-    o.rampWait=(o.rampWait or 0)-elapsed
-    if o.rampWait>0 then return end
-    o.rampWait=.05
+-- Running out: brightens smoothly (every frame, small steps) toward the end.
+ramp=function(o)
     local left=o.endsAt and o.endsAt-now() or 0
+    if o.draining then
+        drainDraw(o,(o.window and o.window>0) and left/o.window or 0,left)
+        if left<=0 then o.endsAt=nil; o.rampK=nil; if not o.pulse.start then o:SetScript("OnUpdate",nil) end end
+        return
+    end
     local k=1
     if left>0 and o.window and o.window>0 then k=.3+.7*math.max(0,math.min(1,1-left/o.window)) end
-    for _,t in ipairs(o.parts[o.style] or {}) do t:SetAlpha(math.min(1,t.baseAlpha*(o.scale or 1)*k)) end
-    if left<=0 then o.endsAt=nil; o:SetScript("OnUpdate",nil) end
+    k=math.floor(k*100+.5)/100
+    if o.rampK~=k then
+        o.rampK=k
+        for _,t in ipairs(o.parts[o.style] or {}) do t:SetAlpha(math.min(1,t.baseAlpha*(o.scale or 1)*k)) end
+    end
+    if left<=0 then o.endsAt=nil; o.rampK=nil; if not o.pulse.start then o:SetScript("OnUpdate",nil) end end
+end
+-- Every frame while a mark runs out or pulses. Pulse: light 1 down to .35
+-- and back up over 1.4 s, eased, so it never jumps.
+function M.MarkTick(o)
+    if o.endsAt then ramp(o) end
+    local p=o.pulse
+    if p.start then
+        local t=(now()-p.start)%1.4
+        local x=t<.7 and t/.7 or (1.4-t)/.7
+        x=x*x*(3-2*x)
+        local a=math.floor((1-.65*x)*100+.5)/100
+        if p.a~=a then p.a=a; o:SetAlpha(a) end
+    elseif not o.endsAt then o:SetScript("OnUpdate",nil) end
 end
 function M:UpdateAll()
+    do local u=self.updates; u[#u+1]=now(); if #u>200 then table.remove(u,1) end end
+    self.onAt=self.onAt or {}; self.offAt=self.offAt or {}
     local s=self:Settings()
     for k in pairs(self.ends) do self.ends[k]=nil end
     local list=self:List()
@@ -819,6 +1223,12 @@ function M:UpdateAll()
         end
         if show then
             for _,b in ipairs(self.byName[m.spell] or {}) do if not wanted[b] then wanted[b]=m end end
+            -- Missing (or running out) on you: all buttons of its kind glow.
+            local early=self.ends[m] and self.ends[m]-now()>(m.secs or 0)
+            if on and m.unit=="player" and (m.when=="missing" or m.when=="refresh") and self.testing~=i and not early then
+                local fam=self:Family(m.watch) or self:Family(m.spell)
+                for _,b in ipairs(fam and self.byFamily and self.byFamily[fam] or {}) do if not wanted[b] then wanted[b]=m end end
+            end
         end
     end
     -- The offer window is open: its ticked spells show on their buttons as
@@ -829,8 +1239,32 @@ function M:UpdateAll()
     for name,m in pairs(self.offerShow or {}) do
         for _,b in ipairs(self.byName[name] or {}) do if not wanted[b] then wanted[b]=m end end
     end
-    for b,o in pairs(self.overlays) do if not wanted[b] and b.ftSample~=true then self:Unpaint(o) end end
-    for b,m in pairs(wanted) do self:Paint(self:Overlay(b),m) end
+    -- A mark only comes or goes once its state has held for a moment: a
+    -- buff the game swaps for a new copy, or mana that dips under a spell's
+    -- cost for a tick, made marks flash in and out (looked like a fast pulse).
+    -- Previews, tests and "Hide while" change at once.
+    local t,recheck=now(),false
+    local onAt,offAt=self.onAt,self.offAt
+    local justCast=self.castAt and t-self.castAt<1.5
+    local instant=not on or self.preview or self.previewIndex or self.demoName or self.testing or next(self.askShow or {}) or next(self.offerShow or {})
+    for b,o in pairs(self.overlays) do
+        if not wanted[b] and b.ftSample~=true then
+            onAt[b]=nil
+            if justCast and o:IsShown() then offAt[b]=nil; local nf=self.noFade; self.noFade=true; self:Unpaint(o); self.noFade=nf
+            elseif instant or not o:IsShown() or o.fadeOut:IsPlaying() then offAt[b]=nil; self:Unpaint(o)
+            elseif not offAt[b] then offAt[b]=t; recheck=true
+            elseif t-offAt[b]>=.4 then offAt[b]=nil; self:Unpaint(o)
+            else recheck=true end
+        end
+    end
+    for b,m in pairs(wanted) do
+        local o=self:Overlay(b); offAt[b]=nil
+        if instant or (o:IsShown() and not o.fadeOut:IsPlaying()) then onAt[b]=nil; self:Paint(o,m)
+        elseif not onAt[b] then onAt[b]=t; recheck=true
+        elseif t-onAt[b]>=.3 then onAt[b]=nil; self:Paint(o,m)
+        else recheck=true end
+    end
+    if recheck then FT:Coalesce("spellMarksSettle",function() if FT.dbReady then M:UpdateAll() end end,.35) end
     self:Schedule()
     self:UpdateStatus()
 end
@@ -841,7 +1275,7 @@ function M:Schedule()
     local function consider(at) if at and at~=math.huge and at>t and (not next or at<next) then next=at end end
     for _,m in ipairs(self:List()) do
         if m.on then
-            if m.when=="ready" then consider(self.fakeReady and self.fakeReady[m.spell] or self.readyAt[m.spell])
+            if readyKind(m.when) then consider(self.fakeReady and self.fakeReady[m.spell] or self.readyAt[m.spell])
             else
                 local rec=self.fake and self.fake[m.unit..":"..m.watch] or self.seen[m.unit..":"..m.watch]
                 if rec and rec.expires then consider(rec.expires); if m.when=="refresh" then consider(rec.expires-m.secs) end end
@@ -857,8 +1291,39 @@ function M:Queue(delay) FT:Coalesce("spellMarks",function() if FT.dbReady then M
 local EVENTS={"ACTIONBAR_SLOT_CHANGED","CURSOR_CHANGED","UPDATE_SHAPESHIFT_FORMS","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","UPDATE_SHAPESHIFT_FORM","UPDATE_MACROS","SPELLS_CHANGED","PLAYER_ENTERING_WORLD",
     "WEAPON_ENCHANT_CHANGED","PLAYER_EQUIPMENT_CHANGED","PLAYER_UPDATE_RESTING","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED","PLAYER_MOUNT_DISPLAY_CHANGED","PLAYER_DEAD","PLAYER_ALIVE","PLAYER_UNGHOST","UNIT_ENTERED_VEHICLE","UNIT_EXITED_VEHICLE",
     "PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SPELL_UPDATE_COOLDOWN","SPELL_UPDATE_USABLE","SPELL_ACTIVATION_OVERLAY_GLOW_SHOW","SPELL_ACTIVATION_OVERLAY_GLOW_HIDE"}
+-- Built-in marks, added once per character when the spell is known
+-- (removing one keeps it gone): paladins' Exorcism glows green while it is
+-- ready and the target is undead or a demon; seals warn before running out.
+-- 1.15: every seal warns 3 seconds before it runs out.
+local AUTO={PALADIN={{spell="Exorcism",unit="target",when="foe",color={.25,1,.35},style="glow",strength="bright",show="enemy"},
+    {spell="Seal of Righteousness",unit="player",when="refresh"},{spell="Seal of the Crusader",unit="player",when="refresh"},
+    {spell="Seal of Light",unit="player",when="refresh"},{spell="Seal of Wisdom",unit="player",when="refresh"},
+    {spell="Seal of Justice",unit="player",when="refresh"},{spell="Seal of Command",unit="player",when="refresh"}}}
+function M:AutoMarks()
+    local auto=AUTO[self:Class()]; if not auto then return end
+    local ok,guid=pcall(UnitGUID,"player"); guid=ok and txt(guid); if not guid then return end
+    local s=self:Settings()
+    if type(s.autoAdded)~="table" then s.autoAdded={} end
+    local list=self:List(); local added=false
+    for _,a in ipairs(auto) do
+        local key=guid..":"..a.spell
+        if not s.autoAdded[key] then
+            local known=self:Known(a.spell)
+            if known then
+                s.autoAdded[key]=true
+                local has=false; for _,m in ipairs(list) do if m.spell==a.spell then has=true end end
+                if not has then
+                    local m=self:Clean({spell=a.spell,watch=a.spell,id=known.value,unit=a.unit,when=a.when,secs=3,show=a.show,style=a.style,strength=a.strength,color=a.color and {unpack(a.color)} or nil})
+                    if m then list[#list+1]=m; added=true end
+                end
+            end
+        end
+    end
+    return added
+end
 function M:Apply()
     if not FT.dbReady then return end
+    self:AutoMarks()
     local list=self:List()
     for i=#list,1,-1 do if not self:Clean(list[i]) then table.remove(list,i) end end
     -- With no marks yet, bar changes are still followed when it may ask to mark a spell.
@@ -877,9 +1342,13 @@ function M:Apply()
     local ev=self.events
     if on then
         -- Cooldown and usable changes come many times a second: only for "Ready to use" marks.
-        local ready=false; for _,m in ipairs(list) do if m.on and m.when=="ready" then ready=true end end
+        local ready=false; for _,m in ipairs(list) do if m.on and readyKind(m.when) then ready=true end end
         for _,e in ipairs(EVENTS) do
             if ready or (e~="SPELL_UPDATE_COOLDOWN" and e~="SPELL_UPDATE_USABLE") then pcall(ev.RegisterEvent,ev,e) else pcall(ev.UnregisterEvent,ev,e) end
+        end
+        local foe=false; for _,m in ipairs(list) do if m.on and m.when=="foe" then foe=true end end
+        for _,e in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UPDATE_MOUSEOVER_UNIT"}) do
+            if foe then pcall(ev.RegisterEvent,ev,e) else pcall(ev.UnregisterEvent,ev,e) end
         end
         if ev.RegisterUnitEvent then
             pcall(ev.RegisterUnitEvent,ev,"UNIT_AURA","player","target")
@@ -890,6 +1359,7 @@ function M:Apply()
     else
         for _,e in ipairs(EVENTS) do pcall(ev.UnregisterEvent,ev,e) end
         pcall(ev.UnregisterEvent,ev,"UNIT_AURA"); pcall(ev.UnregisterEvent,ev,"UNIT_SPELLCAST_SUCCEEDED"); pcall(ev.UnregisterEvent,ev,"UNIT_INVENTORY_CHANGED")
+        for _,e in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UPDATE_MOUSEOVER_UNIT"}) do pcall(ev.UnregisterEvent,ev,e) end
         self.token=(self.token or 0)+1
     end
     self:UpdateAll()
@@ -900,6 +1370,9 @@ M.events:RegisterEvent("PLAYER_LOGIN")
 M.events:SetScript("OnEvent",function(_,event,a,b,c)
     if not FT.dbReady then return end
     if event=="PLAYER_LOGIN" then M:Apply(); C_Timer.After(8,function() if FT.dbReady then M:MaybeOffer() end end); return end
+    if event=="NAME_PLATE_UNIT_ADDED" then if type(a)=="string" then M.plateFoe[a]=nil; M:LearnFoe(a) end; return end
+    if event=="NAME_PLATE_UNIT_REMOVED" then if type(a)=="string" then M.plateFoe[a]=nil end; return end
+    if event=="UPDATE_MOUSEOVER_UNIT" then M:LearnFoe("mouseover"); return end
     if event=="UNIT_SPELLCAST_SUCCEEDED" then if a=="player" and num(c) then M:NoteCast(c) end; return end
     -- A buff or weapon enchant gone or back (also one you click off).
     if event=="UNIT_AURA" then M:AuraUpdate(a,b) end
@@ -907,6 +1380,7 @@ M.events:SetScript("OnEvent",function(_,event,a,b,c)
     if event=="PLAYER_UPDATE_RESTING" or event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED" or event=="PLAYER_MOUNT_DISPLAY_CHANGED"
         or event=="PLAYER_DEAD" or event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST" or event=="UNIT_ENTERED_VEHICLE" or event=="UNIT_EXITED_VEHICLE" then M:Queue(.2); return end
     if event=="PLAYER_TARGET_CHANGED" then
+        M.targetToken=(M.targetToken or 0)+1
         -- Who the new target is can be hidden: then nothing we saw on the last one counts.
         if not targetGUID() then for key in pairs(M.seen) do if key:sub(1,7)=="target:" then M.seen[key]=nil end end end
         M:UpdateAll(); return
@@ -932,6 +1406,7 @@ M.events:SetScript("OnEvent",function(_,event,a,b,c)
         M.placed=M.placed or {}; M.placed[a]=true
     end
     -- Bars changed (a page, stealth, a form, a new spell): find the buttons again.
+    if event=="SPELLS_CHANGED" and M:AutoMarks() then M:Apply(); return end
     FT:Coalesce("spellMarksScan",function() if FT.dbReady then M:Rescan(); M:UpdateAll(); M:AskPlaced() end end,.2)
 end)
 -- You put a spell on your bars that is one of your class's suggestions and
@@ -1133,6 +1608,20 @@ function M:Debug()
             .." | mark: "..(state==nil and "unknown (kept)" or tostring(state))..(m.on and "" or " | off"))
     end
     if #self:List()==0 then print("No marks for this class yet.") end
+    if UnitExists and UnitExists("target") then
+        local yes,how=self:FoeKind()
+        local okT,kind=pcall(UnitCreatureType,"target")
+        print("Target type: "..((okT and txt(kind)) or (okT and secret(kind) and "hidden by the game") or "none").." | undead or demon: "..tostring(yes).." ("..how..")")
+    end
+    -- Flicker hunt: how often marks were worked out, and what changed.
+    local t=now(); local n=0
+    for _,at in ipairs(self.updates) do if t-at<=10 then n=n+1 end end
+    print("Last 10 s: marks worked out "..n.." times.")
+    local shown=0
+    for _,e in ipairs(self.log) do
+        if t-e[1]<=10 then shown=shown+1; print(string.format("  -%.1f s  %s  %s",t-e[1],e[2],e[3])) end
+    end
+    if shown==0 then print("  No mark came, went or changed look.") end
     print("Bar buttons:")
     self:DebugButtons()
 end
@@ -1141,6 +1630,7 @@ local function summary(m)
     if not m.on then return "Off" end
     local w=m.when=="refresh" and ("under "..m.secs.." s") or label(M.WHEN,m.when):lower()
     if m.when=="ready" then return "Ready · "..label(M.STYLES,m.style) end
+    if m.when=="foe" then return "Ready on undead or demons · "..label(M.STYLES,m.style) end
     local who=m.unit=="target" and "Target" or m.unit=="mainhand" and "Main hand" or m.unit=="offhand" and "Off hand" or "Me"
     return who.." · "..w.." · "..label(M.STYLES,m.style)
 end
@@ -1171,6 +1661,7 @@ function M:Refresh()
     self.hideButton.label:SetText("Hide while: "..(#parts==0 and "Never" or table.concat(parts,", ")))
     self.askButton.label:SetText("Ask when I add a suggested spell: "..(s.ask and "On" or "Off")); FT:SetSelected(self.askButton,s.ask)
     if self.fadeButton then self.fadeButton.label:SetText("Fade in and out: "..(s.fade and "On" or "Off")); FT:SetSelected(self.fadeButton,s.fade) end
+    if self.ringButton then self.ringButton.label:SetText("Time left outline: "..(s.timeRing~=false and "On" or "Off")); FT:SetSelected(self.ringButton,s.timeRing~=false) end
     local list=self:List()
     for _,row in ipairs(self.rows) do row:Hide() end
     for i,m in ipairs(list) do
@@ -1270,6 +1761,9 @@ function M:Open()
         self.fadeButton=FT:QuietButton(frame,"",492,32,"Spell_Holy_MagicalSentry"); self.fadeButton:SetPoint("TOPLEFT",24,-552)
         self.fadeButton:SetScript("OnClick",function() local s=self:Settings(); s.fade=not s.fade; s.enabled=true; self:Apply() end)
         FT:Tooltip(self.fadeButton,"Fade in and out","Marks fade in when they come on and fade out when they go, instead of popping in and out.")
+        self.ringButton=FT:QuietButton(frame,"",492,32,"Spell_Holy_BorrowedTime"); self.ringButton:SetPoint("TOPLEFT",24,-592)
+        self.ringButton:SetScript("OnClick",function() local s=self:Settings(); s.timeRing=(s.timeRing==false); s.enabled=true; self:Apply() end)
+        FT:Tooltip(self.ringButton,"Time left outline","\"Warn before it runs out\" marks show the whole time the buff is on: an outline in the mark's color that draws back from full to empty as the time runs down, orange then red in the warning seconds. Off: only the warning seconds show.")
         FT:Sections(frame,{{"Your marks",self.addButton},{"Settings",self.hideButton}})
         local need=FT.ContentHeight and FT:ContentHeight(frame)
         if need and need>frame:GetHeight() then frame:SetHeight(math.ceil(need)) end
@@ -1285,7 +1779,7 @@ function M:Edit(index)
     if not self:List()[index] then return end
     self.editIndex=index
     if not self.editor then
-        local f=FT:Window("ForeverToolsSpellMarkEdit","Spell mark",420,500); self.editor=f
+        local f=FT:Window("ForeverToolsSpellMarkEdit","Spell mark",420,540); self.editor=f
         f.noSavePrompt=true
         if f.homeButton then f.homeButton:Hide() end
         local function mark() return self:List()[self.editIndex] end
@@ -1320,12 +1814,17 @@ function M:Edit(index)
         choice(f.unit,self.UNITS,function() return (mark() or {}).unit end,function(v) change(function(m) m.unit=v end) end)
         y=y-40
         f.when=row("When","INV_Misc_PocketWatch_01","When","When the mark shows.")
-        choice(f.when,self.WHEN,function() return (mark() or {}).when end,function(v) change(function(m) m.when=v end) end)
+        choice(f.when,function() return self:WhenChoices() end,function() return (mark() or {}).when end,function(v) change(function(m) m.when=v end) end)
         y=y-40
-        f.secs=row("Warn before it runs out","INV_Misc_PocketWatch_02","Warn before it runs out","How long before it runs out the mark shows. Used when When is \"Not up or running out\".")
+        f.secs=row("Warn before it runs out","INV_Misc_PocketWatch_02","Warn before it runs out","How long before the buff runs out the mark starts to glow (amber). Picking a time also sets When to \"Not up or running out\".")
         choice(f.secs,self.SECS,function() return (mark() or {}).secs end,function(v) change(function(m) m.secs=v; m.when="refresh" end) end)
         -- Only "Not up or running out" uses a time: greyed out otherwise.
         if f.secs.SetMotionScriptsWhileDisabled then f.secs:SetMotionScriptsWhileDisabled(true) end
+        y=y-40
+        f.ring=row("","Spell_Holy_BorrowedTime","Time left outline","For this mark: show it the whole time the buff is on, as an outline that draws back to empty when it runs out. Picking it also sets When to \"Not up or running out\" and turns the setting on for all marks.")
+        f.ring:SetScript("OnClick",function()
+            change(function(m) local on=m.ring~=false and m.when=="refresh" and self:Settings().timeRing~=false; m.ring=not on; if m.ring then m.when="refresh"; self:Settings().timeRing=true end end)
+        end)
         y=y-40
         f.show=row("Show","Ability_Warrior_DefensiveStance","Show","Always, only in a fight, or only while you target an enemy.")
         choice(f.show,self.SHOW,function() return (mark() or {}).show end,function(v) change(function(m) m.show=v end) end)
@@ -1336,7 +1835,7 @@ function M:Edit(index)
         f.strength=row("Brightness","Spell_Holy_SearingLight","Brightness","How strong the color is: soft and see-through, or bright neon.")
         choice(f.strength,self.STRENGTH,function() return (mark() or {}).strength end,function(v) change(function(m) m.strength=v end) end)
         y=y-40
-        f.color=row("Color","fonts","Color","Click to change, right-click for the default red.",180)
+        f.color=row("Color","fonts","Color","The color while the spell is missing (running out is always amber). Click to change, right-click for the default red.",180)
         f.color.swatch=f.color:CreateTexture(nil,"ARTWORK"); f.color.swatch:SetTexture("Interface\\Buttons\\WHITE8X8"); f.color.swatch:SetSize(18,18); f.color.swatch:SetPoint("RIGHT",-10,0)
         f.color:RegisterForClicks("LeftButtonUp","RightButtonUp")
         f.color:SetScript("OnClick",function(_,mouse)
@@ -1382,15 +1881,17 @@ function M:RefreshEditor()
     f.when.label:SetText("When: "..label(self.WHEN,m.when))
     local secs=m.secs.." seconds"; for _,c in ipairs(self.SECS) do if c[1]==m.secs then secs=c[2] end end
     f.secs.label:SetText("Warn before it runs out: "..secs)
-    f.secs:SetEnabled(m.when=="refresh")
+    f.secs:SetEnabled(not readyKind(m.when))
     f.show.label:SetText("Show: "..label(self.SHOW,m.show))
     f.style.label:SetText("Look: "..label(self.STYLES,m.style))
     f.strength.label:SetText("Brightness: "..label(self.STRENGTH,m.strength))
     f.color.swatch:SetVertexColor(m.color[1],m.color[2],m.color[3])
     f.pulse.label:SetText("Pulse: "..(m.pulse and "On" or "Off")); FT:SetSelected(f.pulse,m.pulse)
+    local ringOn=m.ring~=false and m.when=="refresh" and self:Settings().timeRing~=false
+    f.ring.label:SetText("Time left outline: "..(ringOn and "On" or "Off")); FT:SetSelected(f.ring,ringOn)
     f.test.label:SetText(self.testing and "Stop test" or "Test this mark")
-    local aura=m.when~="ready"
+    local aura=not readyKind(m.when)
     f.unit:SetAlpha(aura and 1 or .5); f.watch:SetAlpha(aura and 1 or .5)
-    f.secs:SetAlpha(m.when=="refresh" and 1 or .5)
+    f.secs:SetAlpha(m.when=="refresh" and 1 or .75)
 end
 FT:RegisterModule("SpellMarks",M)

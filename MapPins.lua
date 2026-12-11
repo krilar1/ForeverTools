@@ -569,3 +569,75 @@ events:SetScript("OnEvent",function(_,event,name)
     if event=="PLAYER_LOGIN" or name=="Blizzard_WorldMap" then P:Apply() end
     if event=="PLAYER_LOGIN" then P:WatchStrays() end
 end)
+
+-- 1.15: RestedXP's route lines on OpenMap. RestedXP draws its lines on the
+-- world map's canvas at a fixed frame level (2010), under OpenMap's stitched
+-- map art, so they didn't show there. Each line is lifted just above the art
+-- (OpenMapAPI.ArtTopLevel) after RestedXP draws it. Frame levels on the map
+-- can't change in combat: those wait until it ends.
+do
+    local lines=setmetatable({},{__mode="k"})
+    local waiting=false
+    local function artTop()
+        local api=_G.OpenMapAPI
+        if type(api)~="table" or type(api.ArtTopLevel)~="function" then return nil end
+        local ok,top=pcall(api.ArtTopLevel)
+        if ok and type(top)=="number" and plain(top) then return top end
+    end
+    local function lift(f)
+        local top=artTop(); if not top then return end
+        if InCombatLockdown() then waiting=true; return end
+        local ok,lvl=pcall(f.GetFrameLevel,f)
+        if ok and type(lvl)=="number" and plain(lvl) and lvl<=top then pcall(f.SetFrameLevel,f,top+1) end
+    end
+    local function wrap(f)
+        if lines[f] or type(f)~="table" or type(f.render)~="function" then return end
+        lines[f]=true
+        local render=f.render
+        f.render=function(self,...) render(self,...); lift(self) end
+    end
+    -- RestedXP keeps its line pool to itself: its line frames are found
+    -- among the canvas's children (a frame with .line, .border, .render).
+    local function isLine(f) return type(f)=="table" and f.line and f.border and type(f.render)=="function" and f.lineData~=nil end
+    local seenCount
+    local function liftAll(force)
+        local map=_G.WorldMapFrame
+        if not (map and map.GetCanvas and map:IsShown()) or not artTop() then return end
+        local canvas=map:GetCanvas()
+        local n=canvas:GetNumChildren()
+        if not force and n==seenCount then
+            for f in pairs(lines) do if f:IsShown() then lift(f) end end
+            return
+        end
+        seenCount=n
+        for _,f in ipairs({canvas:GetChildren()}) do
+            if lines[f] then lift(f) elseif isLine(f) then wrap(f); lift(f) end
+        end
+    end
+    local hooked=false
+    local watch=CreateFrame("Frame"); local wait=0
+    watch:SetScript("OnUpdate",function(_,e) wait=wait+e; if wait<.5 then return end; wait=0; liftAll() end)
+    watch:Hide()
+    local function hook()
+        local map=_G.WorldMapFrame
+        if hooked or not map or not _G.OpenMapAPI or not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("RXPGuides")) then return end
+        hooked=true
+        -- While the map is open: a look twice a second (cheap: only when the
+        -- canvas got new frames), and right after it opens or changes map.
+        map:HookScript("OnShow",function() seenCount=nil; watch:Show(); C_Timer.After(0,function() liftAll(true) end) end)
+        map:HookScript("OnHide",function() watch:Hide() end)
+        if map.OnMapChanged then hooksecurefunc(map,"OnMapChanged",function() C_Timer.After(0,function() liftAll(true) end) end) end
+        local api=_G.OpenMapAPI
+        if type(api.RegisterCallback)=="function" then
+            pcall(api.RegisterCallback,P,"OpenMap_StitchedChanged",function() liftAll(true) end)
+            pcall(api.RegisterCallback,P,"OpenMap_Showing",function() liftAll(true) end)
+        end
+        if map:IsShown() then watch:Show(); liftAll(true) end
+    end
+    local ev=CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_LOGIN"); ev:RegisterEvent("ADDON_LOADED"); ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:SetScript("OnEvent",function(_,event)
+        if event=="PLAYER_REGEN_ENABLED" then if waiting then waiting=false; liftAll(true) end; return end
+        hook()
+    end)
+end

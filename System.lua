@@ -329,6 +329,7 @@ local pages={
         {"reset","Reset all settings","reset","Everything back to off and reload. Profiles, macros and flight times are kept."},
         {"scriptErrors","Show Lua errors","errors","Show the game's Lua error pop-ups."},
         {"bugReport","Copy bug report","INV_Misc_Note_04","Version, game build, features and recent errors, ready to copy. Nothing is sent."},
+        {"support","Support page","INV_Letter_15","Help, questions and bug reports: krilar.no/support. Click to copy the link. Also /ft support."},
     }},
     {key="SystemMinimap",sections={{"Buttons","minimap"},{"Herbs and minerals","trackSwitch"},{"Grouping","minimapIcons"},{"World map","mapTransport"}},title="Minimap",hint="ForeverTools button, coordinates, herbs and minerals, button grouping, world map points.",items={
         {"minimap","ForeverTools minimap button","map","Show the ForeverTools button. /ft always works."},
@@ -367,15 +368,18 @@ local pages={
         {"objectives","Quest tracker at login","INV_Misc_Note_01","How the quest tracker starts at login."},
         {"lootMove","Move loot rolls","move","Drag a sample loot roll. Stays movable with this window closed; click again or right-click the sample to lock."},
         {"lootDefault","Revert to default position","reset","Let the game place loot rolls again."},
+        {"rollResults","Roll results","INV_Misc_Dice_01","Under the game's loot roll window: everyone's choice so far (Need, Greed, Disenchant, Pass) and their roll. The X hides it for that item. It goes away with the window when you have rolled."},
+        {"rollPreview","Sample roll results","Spell_Holy_MindVision","Shows a sample roll window with its list until you click again, so you can see the look."},
     }},
     {key="SystemMerchant",sections={{"Looting","fastLoot"},{"Raid loot","softRes"},{"Selling","autoSell"},{"Repairing","autoRepair"},{"Mailbox","mailAlts"}},title="Loot, merchant and mail",hint="Faster looting, raid soft reserves, selling, repairing and mail.",items={
         {"fastLoot","Faster looting","INV_Misc_Bag_10","Take everything at once (with auto loot on)."},
-        {"softRes","Soft reserves (custom)","INV_Misc_Note_06","A custom function for our guild website's lists, not for softres.it or other soft reserve sites. Who reserved which raid items: paste the list from the guild website, then see it on loot, in raid chat and on tooltips. Also /ft sr."},
+        {"softRes","Soft reserves (custom)","INV_Misc_Note_06","A custom function for our guild website's lists, not for softres.it or other soft reserve sites. Who reserved which raid items: paste the list from the guild website, then see it on loot, in raid chat and on tooltips. Also /ft sr.",guild=true},
         {"autoSell","Auto-sell grey items","INV_Misc_Coin_05","Sell grey items at merchants, 12 per visit so all can be bought back."},
         {"sellWhite","Also sell white gear","INV_Misc_Coin_03","Also sell white weapons and armor you don't need. Can be bought back."},
         {"autoRepair","Auto-repair","Trade_BlackSmithing","Repair your gear at merchants."},
         {"guildRepair","Use guild funds for repairs first","INV_Shirt_GuildTabard_01","Use guild repair money when allowed."},
         {"mailAlts","Mailbox: only suggest my alts","INV_Letter_15","When you type a name to send mail to, only your own characters on this realm are suggested, not guildies first. A switch next to the To: box suggests everyone again when you need to, and an arrow beside it lists your alts to pick from."},
+        {"mailAll","Mailbox: Alt + click mails all","INV_Ore_Mithril_02","Writing a mail: hold Alt and click an item in your bags to put every stack of it on the letter (10 stacks of ore in one click), as many as fit. Soulbound and locked items are left out."},
         {"mailGold","Mailbox: gold amount as subject","INV_Misc_Coin_01","Sending only money to one of your alts fills in the subject with the amount (12g 50s). Only an empty subject is filled; type your own any time."},
     }},
     {key="SystemCombatLog",title="Combat logging",hint="Log your fights for Warcraft Logs.",items={
@@ -407,7 +411,7 @@ local pages={
     }},
 }
 System.pages=pages
-local toggles={trackSwitchStill=true,auraCountdown=true,buffMinutes=true,buffTipTime=true,poisedGlow=true,poisedAlways=true,poisedPreview=true,gameMenuButton=true,versionCheck=true,minimapTarget=true,hiddenUIHint=true,fastLoot=true,welcome=true,whatsNew=true,minimap=true,coordinates=true,minimapIcons=true,autoRole=true,shortKeys=true,hideKeys=true,hideMacroNames=true,lootMove=true,autoSell=true,autoRepair=true,guildRepair=true,mailAlts=true,mailGold=true,sellWhite=true,scriptErrors=true,deathGlow=true,hideErrors=true,errorsInCombat=true,quietNoControl=true,mapTransport=true,mapDungeons=true,mapFlights=true,mapGatherMate=true,stealthShade=true,stealthDrift=true,stealthPreview=true,combatLog=true,combatLogDungeons=true,combatLogNow=true,layerSwapOff=true,quietLogin=true}
+local toggles={trackSwitchStill=true,auraCountdown=true,buffMinutes=true,buffTipTime=true,poisedGlow=true,poisedAlways=true,poisedPreview=true,gameMenuButton=true,versionCheck=true,minimapTarget=true,hiddenUIHint=true,fastLoot=true,welcome=true,whatsNew=true,minimap=true,coordinates=true,minimapIcons=true,autoRole=true,shortKeys=true,hideKeys=true,hideMacroNames=true,lootMove=true,rollResults=true,rollPreview=true,autoSell=true,autoRepair=true,guildRepair=true,mailAlts=true,mailGold=true,mailAll=true,sellWhite=true,scriptErrors=true,deathGlow=true,hideErrors=true,errorsInCombat=true,quietNoControl=true,mapTransport=true,mapDungeons=true,mapFlights=true,mapGatherMate=true,stealthShade=true,stealthDrift=true,stealthPreview=true,combatLog=true,combatLogDungeons=true,combatLogNow=true,layerSwapOff=true,quietLogin=true}
 -- Switches that are the game's own settings: read and written directly,
 -- never stored by ForeverTools. "Unavailable" when the game has no such setting.
 local gameOptions={scriptErrors="scriptErrors",deathGlow="ffxDeath"}
@@ -459,8 +463,8 @@ function System:Values()
     local coords=s.coordinates
     if coords==nil then coords=not getter or getter("minimapShowPlayerCoords")=="1" end
     return {welcome=FT.db.welcome==true,whatsNew=s.hideWhatsNew~=true,minimap=FT.db.minimapEnabled~=false,coordinates=coords,
-        minimapTarget=select(2,self:TargetTracking())==true,minimapIcons=s.minimapIcons==true,lootMove=FT.modules.LootRoll.moving==true,scriptErrors=gameOption("scriptErrors")=="1",deathGlow=gameOption("ffxDeath")~="0",
-        hiddenUIHint=s.hiddenUIHint==true,poisedGlow=s.poisedGlow==true,poisedAlways=s.poisedAlways==true,poisedPreview=FT.PowerGlow and FT.PowerGlow.preview==true,autoRole=s.autoRole==true,shortKeys=s.shortKeys==true,hideKeys=s.hideKeys==true,hideMacroNames=s.hideMacroNames==true,fastLoot=s.fastLoot==true,autoSell=s.autoSell==true,sellWhite=s.sellWhite==true,autoRepair=s.autoRepair==true,guildRepair=s.guildRepair==true,mailAlts=s.mailAlts==true,mailGold=s.mailGold==true,
+        minimapTarget=select(2,self:TargetTracking())==true,minimapIcons=s.minimapIcons==true,lootMove=FT.modules.LootRoll.moving==true,rollResults=FT.RollResults and FT.RollResults:Settings().results==true,rollPreview=FT.RollResults and FT.RollResults.previewOn==true,scriptErrors=gameOption("scriptErrors")=="1",deathGlow=gameOption("ffxDeath")~="0",
+        hiddenUIHint=s.hiddenUIHint==true,poisedGlow=s.poisedGlow==true,poisedAlways=s.poisedAlways==true,poisedPreview=FT.PowerGlow and FT.PowerGlow.preview==true,autoRole=s.autoRole==true,shortKeys=s.shortKeys==true,hideKeys=s.hideKeys==true,hideMacroNames=s.hideMacroNames==true,fastLoot=s.fastLoot==true,autoSell=s.autoSell==true,sellWhite=s.sellWhite==true,autoRepair=s.autoRepair==true,guildRepair=s.guildRepair==true,mailAlts=s.mailAlts==true,mailGold=s.mailGold==true,mailAll=s.mailAll~=false,
         hideErrors=s.hideErrors==true,errorsInCombat=s.errorsInCombat==true,quietNoControl=s.quietNoControl~=false,versionCheck=s.versionCheck~=false,gameMenuButton=s.gameMenuButton~=false,mapTransport=s.mapTransport==true,mapDungeons=s.mapDungeons==true,mapFlights=s.mapFlights==true,mapGatherMate=s.mapGatherMate~=false,stealthShade=s.stealthShade==true,stealthDrift=s.stealthDrift~=false,stealthPreview=FT.StealthShade and FT.StealthShade.preview==true,
         combatLog=s.combatLog==true,combatLogDungeons=s.combatLogDungeons==true,combatLogNow=self:Logging(),
         layerSwapOff=s.layerSwapOff==true,quietLogin=s.quietLogin~=false,
@@ -534,11 +538,11 @@ function System:Refresh()
         end
         if key=="leveling" then
             local leveling=FT.modules.Leveling
-            button.label:SetText("Leveling stats: "..(leveling and leveling:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Leveling stats: "..(leveling and leveling:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="fps" then
             local fps=FT.modules.QualityOfLife
-            button.label:SetText("FPS counter: "..(fps and fps.Settings and fps:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("FPS counter: "..(fps and fps.Settings and fps:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="keyX" or key=="keyY" then
             local v=tonumber(self:Settings()[key]) or 0
@@ -555,40 +559,40 @@ function System:Refresh()
         end
         if key=="rareAlert" then
             local rare=FT.modules.RareAlert
-            button.label:SetText("Rare alerts: "..(rare and rare:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Rare alerts: "..(rare and rare:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="threat" then
             local threat=FT.modules.Threat; local t=threat and threat:Settings()
-            button.label:SetText("Threat meter: "..(t and (t.enabled or t.text) and "On" or "Off").." — settings")
+            button.label:SetText("Threat meter: "..(t and (t.enabled or t.text) and "On" or "Off").." · settings")
         end
         if key=="actionFade" then
             local fade=FT.modules.ActionFade; local n=fade and fade:Count() or 0
-            button.label:SetText("Action bars on mouseover: "..(n>0 and (n.." bar"..(n>1 and "s" or "")) or "Off").." — settings")
+            button.label:SetText("Action bars on mouseover: "..(n>0 and (n.." bar"..(n>1 and "s" or "")) or "Off").." · settings")
         end
         if key=="sellMarks" then
             local marks=FT.modules.SellMarks
-            button.label:SetText("Always-sell marks: "..(marks and marks:On() and ("On ("..marks:Count()..")") or "Off").." — settings")
+            button.label:SetText("Always-sell marks: "..(marks and marks:On() and ("On ("..marks:Count()..")") or "Off").." · settings")
         end
         if key=="smartKey" then
             local smart=FT.modules.SmartKey
-            button.label:SetText("Smart interact key: "..(smart and smart:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Smart interact key: "..(smart and smart:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="spellBinds" then
             local binds=FT.modules.SpellBinds
-            button.label:SetText("Spell binds: "..(binds and binds:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Spell binds: "..(binds and binds:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="totems" then
             local totems=FT.modules.Totems
             local ts=totems and totems:Settings()
-            button.label:SetText("Totems: "..(ts and (ts.range or ts.leftBehind) and "On" or "Off").." — settings")
+            button.label:SetText("Totems: "..(ts and (ts.range or ts.leftBehind) and "On" or "Off").." · settings")
         end
         if key=="wheelCasting" then
             local wheel=FT.modules.CustomKeybinds
-            button.label:SetText("Mouse-wheel casting: "..(wheel and wheel:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Mouse-wheel casting: "..(wheel and wheel:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="flightTimer" then
             local flight=FT.modules.FlightTimer
-            button.label:SetText("Flight timer: "..(flight and flight:Settings().enabled and "On" or "Off").." — settings")
+            button.label:SetText("Flight timer: "..(flight and flight:Settings().enabled and "On" or "Off").." · settings")
         end
         if key=="autoRole" then
             local reminder=FT.modules.BuffReminder
@@ -646,6 +650,7 @@ function System:Click(key)
     if key=="leveling" then FT:OpenModule("Leveling");return end
     if key=="movers" then FT:OpenModule("Movers");return end
     if key=="bugReport" then FT.modules.BugReport:Open();return end
+    if key=="support" then FT:CopySupport();return end
     if key=="quickKeybind" then FT.modules.QuickBind:Open();return end
     if key=="backups" then
         if not self.buttons.backups then FT:OpenModule("SystemKeybinds") end
@@ -655,6 +660,8 @@ function System:Click(key)
     if key=="setup" then FT.modules.Onboarding:ShowSetup(true);return end
     if key=="reset" then FT.modules.Profiles:ResetSettings();return end
     if key=="lootMove" then FT.modules.LootRoll:ToggleMove(); return end
+    if key=="rollResults" then local rs=FT.RollResults:Settings(); rs.results=not rs.results; FT.RollResults:Apply(); self:Refresh(); return end
+    if key=="rollPreview" then FT.RollResults:Preview(); self:Refresh(); return end
     if key=="objectives" then
         local button=self.buttons.objectives
         button.options=function()
@@ -726,6 +733,7 @@ function System:Click(key)
     if key=="welcome" then FT.db.welcome=FT.db.welcome~=true
     elseif key=="minimap" then FT.db.minimapEnabled=FT.db.minimapEnabled==false
     elseif key=="whatsNew" then s.hideWhatsNew=not (s.hideWhatsNew==true)
+    elseif key=="mailAll" then s.mailAll=s.mailAll==false
     elseif key=="coordinates" then
         if s.coordinates==nil then local get=(C_CVar and C_CVar.GetCVar) or GetCVar; s.coordinates=not get or get("minimapShowPlayerCoords")=="1" end
         s.coordinates=not s.coordinates
@@ -739,6 +747,8 @@ function System:Click(key)
 end
 -- Settings for some classes only (only={ROGUE=true}) are left out for others.
 local function forMe(entry)
+    -- Guild website tools: only for Depression members.
+    if entry.guild and not FT:InGuildPortal() then return false end
     if not entry.only then return true end
     local _,class=UnitClass("player")
     return class==nil or entry.only[class]==true
@@ -1067,9 +1077,9 @@ do
         if GameTooltip.SetSpellByID then hooksecurefunc(GameTooltip,"SetSpellByID",function(tip,id) late(tip,id) end) end
     end
 end
-function System:AuraSpellID(tip,id)
+function System:AuraSpellID(tip,id,building)
     if usable(id) then self:RememberSpell(tip,id) else id=self:SpellIDFromTip(tip) end
-    if usable(id) then self:SpellID(tip,id) end
+    if usable(id) then self:SpellID(tip,id,nil,building) end
 end
 function System:ItemDebug()
     self.itemDebugUntil=GetTime()+60
@@ -1326,6 +1336,9 @@ function System:ResetTip(tip)
     tip.ftTargetLine=nil;tip.ftTargetedLine=nil;tip.ftTargetText=nil;tip.ftNameText=nil;tip.ftNameLine=nil;tip.ftDetailsLine=nil;tip.ftPlayerLayout=nil;tip.ftRank=nil
     if tip.ftRankText then tip.ftRankText:Hide() end
     tip.ftGuildOnName=nil;tip.ftBuffSource=nil;tip.ftAddonHelp=nil;tip.ftSpellID=nil
+    -- Player and NPC sizes (Tooltip > Text sizes) go back to the game's own
+    -- fonts, so the next item or spell tooltip has its normal title size.
+    if tip.ftFonted then tip.ftFonted=nil; FT.modules.Tooltip:RestoreTooltipFont(tip,true) end
 end
 -- Our name or target line no longer says what we wrote: the game rebuilt
 -- the lines.
@@ -1658,6 +1671,16 @@ events:SetScript("OnEvent",function()
                 if usable(data) then local okD,v=pcall(function() return data.id end); if okD then id=v end end
                 if usable(id) then System:RememberSpell(tip,id) else id=System:SpellIDFromTip(tip) end
                 if usable(id) then System:SpellID(tip,id,"Spell",true) end
+            end)
+        end
+        -- 1.15: buff and debuff tooltips built through the tooltip data
+        -- (newer buff frames never call SetUnitAura/SetUnitBuff).
+        if Enum.TooltipDataType.UnitAura then
+            TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.UnitAura,function(tip,data)
+                if not System:Settings().spellID then return end
+                local id
+                if usable(data) then local okD,v=pcall(function() return data.id end); if okD then id=v end end
+                System:AuraSpellID(tip,id,true)
             end)
         end
         -- Runs each time the game (re)builds a unit tooltip: start fresh.

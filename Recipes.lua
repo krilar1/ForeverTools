@@ -153,10 +153,10 @@ function R:Tooltip(tip,data)
     local B=FT.Bags; if not (B and B:Settings().countRecipes) then return end
     local id=type(data)=="table" and plain(data.id) and data.id
     if type(id)~="number" then return end
-    local who=self:KnownBy(id); if not who then return end
+    local who=self:KnownBy(id); if not who or #who.known+#who.missing==0 then return end
     -- On the right of the recipe's name line, no extra lines: a check mark
-    -- for who knows it, a cross for who doesn't, a "?" for not read yet
-    -- (open that profession's window on them once).
+    -- for who knows it, a cross for who doesn't. Characters not read yet
+    -- show nothing (no guessing).
     local name=tip.GetName and tip:GetName()
     local right=name and _G[name.."TextRight1"]
     if not (right and right.SetText) then return end
@@ -166,7 +166,6 @@ function R:Tooltip(tip,data)
     end
     add(who.known,"Interface\\RaidFrame\\ReadyCheck-Ready","|cff66dd66")
     add(who.missing,"Interface\\RaidFrame\\ReadyCheck-NotReady","|cffff7a5a")
-    add(who.unread,"Interface\\RaidFrame\\ReadyCheck-Waiting","|cff9a9a9a")
     right:SetText(table.concat(parts," ")); right:Show()
     tip:Show()
 end

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: ForeverTools
 ## Notes: A toolkit of customizable quality-of-life tools.
-## Version: 1.14.0
+## Version: 1.15.0
 ## SavedVariables: ForeverToolsDB, KrilarToolsDB
 ## IconTexture: Interface\AddOns\ForeverTools\Media\MinimapIcon.tga
 ## AddonCompartmentFunc: ForeverTools_OnAddonCompartmentClick
@@ -42,6 +42,7 @@ IconStyles.lua
 
 
 LootRoll.lua
+RollResults.lua
 Tooltip.lua
 System.lua
 TrackSwitch.lua
@@ -66,7 +67,7 @@ SkinUI.lua
 SkinTemplates.lua
 RankMarker.lua
 Leveling.lua
-DispelGlow.lua
+FrameBuffs.lua
 QuickBind.lua
 Vendor.lua
 SellMarks.lua

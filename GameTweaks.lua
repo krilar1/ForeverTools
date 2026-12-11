@@ -38,7 +38,10 @@ end
 -- Hidden options the game doesn't let addons read (showInGameNavigation):
 -- set through the console like /console does, and the last value set is
 -- remembered (account-wide) so the switch can show it.
-local hiddenOptions={showInGameNavigation=true}
+-- 1.15: Quest navigation (showInGameNavigation) is gone; the game stopped
+-- showing its marker in early December 2026 (build 71309), so the switch
+-- and the re-set at login went. The way stays for any later hidden option.
+local hiddenOptions={}
 local function set(name,value)
     if InCombatLockdown() then FT:Toast("Leave combat to change game options.",3); return false end
     local fn=(C_CVar and C_CVar.SetCVar) or SetCVar
@@ -106,8 +109,6 @@ G.options={
         tip="Objects smaller than this are not drawn in the distance. Lower draws more small things (rocks, plants)."},
     {cvar="entityLodDist",kind="slider",section="distance",min=0,max=100,step=5,title="Character detail distance",
         tip="How far characters and creatures keep their full detail."},
-    {cvar="showInGameNavigation",kind="switch",section="camera",title="Quest navigation",icon="INV_Misc_Map_02",
-        tip="The game's hidden quest navigation: shows where your tracked quest is and how far, on screen, while you level. Once on, click a quest in your quest tracker to navigate to it."},
     {cvar="cameraIndirectVisibility",kind="switch",section="camera",title="Camera ignores small objects",icon="INV_Misc_Spyglass_02",
         tip="On: trees, lamp posts and other small things no longer push the camera in close; it looks past them. Size of what still counts: Camera ignores up to."},
     {cvar="cameraIndirectOffset",kind="slider",section="camera",min=1,max=10,step=1,title="Camera ignores up to",
@@ -254,7 +255,7 @@ function G:Open()
         local W,H=520,572; self.W=W
         local frame=FT:Window("ForeverToolsGameTweaks","Extra game options",W,H); self.frame=frame
         FT:BackTo(frame,"SystemGeneral")
-        FT:PageInfo(frame,"Extra game options","Game settings Forever has but its settings menu doesn't show, the ones usually typed with /console.\n\nThey are the game's own settings: the game saves them for this computer (not your ForeverTools profile). Game default puts one back.")
+        FT:PageInfo(frame,"Extra game options","Game settings Forever has but its settings menu doesn't show, the ones you would otherwise type with /console.\n\nThey are the game's own settings: the game saves them for this computer (not your ForeverTools profile). Game default puts one back.")
         local hint=FT:Label(frame,"Game settings the menu doesn't show. Saved by the game.",12); hint:SetPoint("TOPLEFT",24,-64); hint:SetWidth(W-48); hint:SetTextColor(.66,.59,.48)
         self.rows={}; self.tabs={}
         local available=self:Available()

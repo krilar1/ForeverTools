@@ -311,7 +311,7 @@ function Fonts:ApplyArea(id)
         return
     end
     local path = self:Resolve(s)
-    if not self:ValidFont(path) then self.errors[id] = "Font unavailable. Install its file/provider, or choose another font."; return end
+    if not self:ValidFont(path) then self.errors[id] = "Font not found. Put its file back, or pick another font."; return end
     s.path, s.pathFor = path, s.font
     if area.engine then
         if not self.engineOwned then self.engineOriginal = _G[area.engine]; self.engineOwned = true end
@@ -350,7 +350,7 @@ function Fonts:ApplyArea(id)
                     local applied = pcall(object.SetFont, object, path, size, flags)
                     self:ThinShadow(object,s.outline)
                     local actual = applied and object:GetFont()
-                    if applied and actual and actual:lower() == lowerPath then count = count + 1 else self.errors[id] = "The client rejected this font for one or more text areas." end
+                    if applied and actual and actual:lower() == lowerPath then count = count + 1 else self.errors[id] = "The game couldn't use this font in one or more places." end
                 end
             end
         end
@@ -485,7 +485,7 @@ function Fonts:Refresh()
     local general=id=="general"
     for _,control in ipairs({self.toggle,self.sizeChoice,self.outlineChoice,self.resetButton,self.reapplyButton}) do control:SetShown(not general) end
     self.allButton:SetShown(general); self.customFont:SetShown(general); self.customFontAdd:SetShown(general)
-    local status = not s.enabled and "Off — this area keeps its original font." or
+    local status = not s.enabled and "Off: this area keeps the game's font." or
         (area.engine and "Saved. Relog to see it on damage numbers." or
         (Fonts.showsElement and Fonts.showsElement[id] and "Shown on screen while you edit this area." or
         ((self.counts[id] or 0) == 0 and "Not on screen yet. Applies when it appears." or "Changes apply right away.")))

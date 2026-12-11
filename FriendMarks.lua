@@ -232,7 +232,19 @@ function M:Draw()
         b:SetText((e.note and ("|cffe0d4bd\""..e.note.."\"|r  ") or "").."|cff9a8f7c"..by..(why~=e.why and (" · "..(e.why=="invite" and "invite" or e.why=="trade" and "trade" or "group")) or "").."|r"); b:Show()
         y=y-30
     end
+    -- Wide enough for the longest line (a long note, several "by" names):
+    -- nothing is cut off. Never narrower than before.
+    local widest=f.title.GetUnboundedStringWidth and f.title:GetUnboundedStringWidth() or f.title:GetStringWidth() or 0
+    for i=1,n*2 do
+        local l=f.lines[i]
+        local w=l.GetUnboundedStringWidth and l:GetUnboundedStringWidth() or l:GetStringWidth()
+        if type(w)=="number" and w>widest then widest=w end
+    end
+    local fit=math.max(WIDTH,math.min(460,math.ceil(widest)+48))
+    for i=1,n*2 do f.lines[i]:SetWidth(fit-48) end
+    f:SetWidth(fit); f.ftNaturalWidth=fit
     f:SetHeight(-y+6)
+    if FT.AlertStack and FT.AlertStack.Layout and f:IsShown() then pcall(FT.AlertStack.Layout,FT.AlertStack) end
 end
 function M:Warn(entry)
     self.list=self.list or {}

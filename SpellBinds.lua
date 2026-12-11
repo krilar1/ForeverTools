@@ -499,7 +499,7 @@ function Binds:Open()
         FT:Tooltip(self.barToggle,"Show on screen","A small bar with your role spells, keys and cooldowns. Move it with Move elements.")
         self.askToggle=FT:QuietButton(frame,"",230,32,"character"); self.askToggle:SetPoint("TOPLEFT",266,-372)
         self.askToggle:SetScript("OnClick",function() local r=self:Root(); r.ask=not r.ask; self:Refresh() end)
-        FT:Tooltip(self.askToggle,"Ask on new characters","On a new character, ask once to use your usual role keys.")
+        FT:Tooltip(self.askToggle,"Ask on new characters","On a new character, ask once to use the role keys you set up on your other characters.")
         local grid=FT:Label(frame,"Your binds",15,true); grid:SetPoint("TOPLEFT",24,-418); FT:SectionHeading(grid,"INV_Misc_Key_03","full")
         local hint=FT:Label(frame,"Drag a spell, item or macro onto a slot, then click it to set a key.",12); hint:SetPoint("TOPLEFT",24,-448); hint:SetTextColor(.66,.59,.48)
         self.cells={}

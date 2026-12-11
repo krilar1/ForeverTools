@@ -50,9 +50,14 @@ end
 
 -- Eat & Drink (FoodWater.lua): eats when hurt, drinks when mana is low. Its
 -- text follows your health, mana and bags, so it keeps its own name.
-table.insert(classMacros.Mage,1,{"Eat & Drink",1,"generic","inv_misc_food_73cinnamonroll",
-    function() return KT.modules.FoodWater and KT.modules.FoodWater:Body() or "#showtooltip" end,nil,
-    "One button for conjured food and water: eats when hurt, drinks when low on mana, conjures more when you run out. Kept up to date, also if renamed. Edit it yourself and it is left alone.",named=true})
+-- Every class has it; mages get the conjured version.
+for class,entries in pairs(classMacros) do
+    local mage=class=="Mage"
+    table.insert(entries,1,{"Eat & Drink",1,"generic","inv_misc_food_73cinnamonroll",
+        function() return KT.modules.FoodWater and KT.modules.FoodWater:Body() or "#showtooltip" end,nil,
+        mage and "One button for conjured food and water: eats when hurt, drinks when low on mana, conjures more when you run out. Kept up to date, also if renamed. Edit it yourself and it is left alone."
+        or "One button for food and water: eats when hurt, drinks when low on mana. Uses the best food and drink in your bags (mage-made first, never buff food). Kept up to date, also if renamed. Edit it yourself and it is left alone.",named=true})
+end
 -- Teleports and portals are spells you click from the spellbook once in a
 -- while; they never need a macro, so the list leaves them out.
 local function isTravelSpell(name) return type(name)=="string" and (name:find("^Teleport") or name:find("^Portal")) ~= nil end
@@ -222,7 +227,7 @@ local FOCUS = "[@focus,harm,nodead]"
 local FOCUS_MO = "[@focus,harm,nodead][@mouseover,harm,nodead][]"
 local pvpMacros = {
     Rogue = {
-        pvp("Sap player", "ability_sap", "#showtooltip Sap\n/cleartarget\n/targetenemyplayer\n/cast Sap", "Targets the nearest enemy player and saps them. Press while stealthed near a stealthed or unaware enemy."),
+        pvp("Sap player", "ability_sap", "#showtooltip Sap\n/cleartarget\n/targetenemyplayer\n/cast Sap", "Targets the nearest enemy player and saps them. Use it from stealth on someone who isn't in combat."),
         {"Opener", 1, nil, "ability_stealth", "#showtooltip\n/cast [stealth] Pick Pocket\n/cast [stealth] Cheap Shot; Stealth", "#showtooltip\n/cast [stealth] Cheap Shot; Stealth", "Stealth, then Pick Pocket and Cheap Shot on the same key."},
         pvp("Kick focus", "ability_kick", "#showtooltip Kick\n/cast " .. FOCUS .. "[] Kick", "Kicks your focus, or your target without a focus."),
         pvp("Blind focus", "spell_shadow_mindsteal", "#showtooltip Blind\n/stopattack\n/cast " .. FOCUS_MO .. " Blind", "Blinds your focus, the enemy under the mouse, or your target."),
@@ -456,6 +461,8 @@ for class, names in pairs(bulkExcluded) do
     for _, name in ipairs(names) do excludedSet[class][name] = true end
 end
 function MacroForge:IsBulkExcluded(className, name)
+    -- Eat & Drink: added by "Add all" for mages only; other classes add it themselves.
+    if name == "Eat & Drink" and className ~= "Mage" then return true end
     return excludedSet[className] and excludedSet[className][name] == true
 end
 function MacroForge:AddLearnedEntries(entries,className,includeGeneral)
@@ -655,6 +662,10 @@ function MacroForge:ClassIcon(className)
     return "Interface\\Icons\\" .. (classIcons[className] or "INV_Misc_QuestionMark")
 end
 function MacroForge:MacroName(entry)
+    -- Renamed in the list (1.15): that name, also when it is added again.
+    local names=KT.db and type(KT.db.macroNames)=="table" and KT.db.macroNames
+    local own=names and KT.MacroKey and names[KT:MacroKey(entry)]
+    if type(own)=="string" and own~="" then return string.sub(own,1,16) end
     if entry.named then return string.sub(entry.name, 1, 16) end
     return (entry.class or entry.characterOnly) and " " or string.sub(entry.name, 1, 16)
 end
@@ -893,7 +904,7 @@ function MacroForge:CreateEntry(entry, confirmed)
         if entry.class and existingIndex then
             EditMacro(existingIndex, " ", icon, body)
             self:Status(entry.name .. " already exists; blank name and automatic icon applied.")
-        else self:Status(entry.name .. " already exists — skipped to protect it.", true) end
+        else self:Status(entry.name .. " already exists, skipped so it isn't overwritten.", true) end
         self.skipReason = "exists"
         return false
     end

@@ -53,7 +53,7 @@ local SPELLS={
     ["Bash"]=60,["Barkskin"]=60,["Nature's Swiftness"]=180,["Innervate"]=360,["Feral Charge"]=15,["Dash"]=300,
     ["Frenzied Regeneration"]=180,["Tranquility"]=300,["Nature's Grasp"]=60,["Rebirth"]=1800,["Enrage"]=60,["Challenging Roar"]=600,
     -- Shaman
-    ["Earth Shock"]=6,["Grounding Totem"]=15,["Mana Tide Totem"]=300,["Elemental Mastery"]=180,["Lightning Mastery"]=180,["Reincarnation"]=3600,
+    ["Earth Shock"]=6,["Grounding Totem"]=15,["Mana Tide Totem"]=300,["Elemental Mastery"]=180,["Lightning Mastery"]=120,["Reincarnation"]=3600,
     ["Stormstrike"]=8,["Earthbind Totem"]=15,["Fire Nova Totem"]=15,
 }
 C.SPELLS=SPELLS
@@ -574,7 +574,7 @@ end
 function C:Open()
     if not self.frame then
         local frame=FT:Window("ForeverToolsEnemyCooldownsPage","Enemy cooldowns",540,560); self.frame=frame
-        FT:PageInfo(frame,"Enemy cooldowns","When an enemy player uses a big cooldown (trinket, racial, Blind, Ice Block, Divine Shield, fears and stuns), it shows with the time left.\n\nBar: a group per enemy, newest first. Icons on target frame: only your target's.\n\nOnly casts the game shows you count: target, focus, mouseover, nameplates and arena enemies. Times are the usual ones; talents can make them shorter.")
+        FT:PageInfo(frame,"Enemy cooldowns","When an enemy player uses a big cooldown (trinket, racial, Blind, Ice Block, Divine Shield, fears and stuns), it shows with the time left.\n\nBar: a group per enemy, newest first. Icons on target frame: only your target's.\n\nOnly casts the game shows you count: target, focus, mouseover, nameplates and arena enemies. Times are the base cooldowns; talents can make them shorter.")
         local hint=FT:Label(frame,"Big cooldowns your enemies used, and when they have them again.",12); hint:SetPoint("TOPLEFT",24,-64); hint:SetWidth(492); hint:SetTextColor(.66,.59,.48)
         self.toggle=FT:AccentButton(frame,"",492,34,"Spell_Holy_BorrowedTime"); self.toggle:SetPoint("TOPLEFT",24,-90)
         self.toggle:SetScript("OnClick",function()

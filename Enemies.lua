@@ -618,6 +618,16 @@ function E:Alert(info,kind,preview)
     f.reason:SetText(reasonText or ""); f.reason:SetShown(reasonText~=nil)
     f.reason:SetTextColor(unpack((not mark and sharedMark) and {.85,.7,1} or {1,.55,.45}))
     f:SetHeight(reasonText and 62 or 48)
+    -- As wide as its longest line (long names, a note): nothing cut off.
+    local widest=0
+    for _,l in ipairs({f.title,f.name,f.reason}) do
+        if l:IsShown() then
+            local w=l.GetUnboundedStringWidth and l:GetUnboundedStringWidth() or l:GetStringWidth()
+            if type(w)=="number" and w>widest then widest=w end
+        end
+    end
+    local width=math.max(320,math.min(560,math.ceil(widest)+62))
+    f:SetWidth(width); f.name:SetWidth(width-62); f.reason:SetWidth(width-62)
     self.noticeKind=kind
     self.alertInfo=not preview and info or nil
     FT:Unfade(f); f:Show(); f.pulse:Stop(); f.pulse:Play()
@@ -1773,7 +1783,7 @@ FT.Enemies=E
 local function width(name) local hub=FT:HubOf(name); return hub and hub.width or 540 end
 local alertSwitches={
     {"stealth","Stealth alerts","Ability_Stealth","Alert when an enemy rogue or druid near you uses Stealth, Vanish or Prowl, or anyone uses Shadowmeld. The alert shows the spell, its icon and who."},
-    {"fade","Also when a rogue or druid drops from view","Ability_Vanish","A guess: also alert when an enemy rogue or druid vanishes without dying. Also fires when they just walk out of sight."},
+    {"fade","Also when a rogue or druid disappears","Ability_Vanish","Also alert when an enemy rogue or druid you were watching disappears without dying: most likely Vanish, Stealth, Prowl or Shadowmeld. Can also go off when they just run out of range."},
     {"marks","Marked player alerts","Ability_Hunter_SniperShot","Red alert when a player you marked shows up. Purple when a guildie or friend marked them (Marked players > Share my marks)."},
     {"flash","Screen-edge flash","Spell_Holy_SearingLight","The screen edges glow briefly with every alert."},
     {"sound","Sound","INV_Misc_Bell_01","Play the raid warning sound with every alert."},
@@ -1865,7 +1875,7 @@ FT:RegisterModule("EnemyAlerts",alertPage)
 -- Marked players
 local markPage={}
 E.markPage=markPage
-local ROW=44
+local ROW=40
 function E:RefreshMarks()
     local page=self.markPage
     if not page or not page.frame then return end
@@ -1889,7 +1899,7 @@ function E:RefreshMarks()
     local sharedList=share and s.shared and share:Entries() or {}
     for _,e in ipairs(sharedList) do keys[#keys+1]=e.key; src[#keys]={sharedBy=true,m=e.m} end
     page.share.label:SetText("Share my marks: "..(self:SharedWith() and (self:SharedWith():gsub("^your ",""):gsub("^%l",string.upper)) or "Off")); FT:SetSelected(page.share,self:SharedWith()~=nil)
-    page.others.label:SetText("Marks from guild and friends: "..(s.shared and "On" or "Off")); FT:SetSelected(page.others,s.shared)
+    page.others.label:SetText("Marks shared with me: "..(s.shared and "On" or "Off")); FT:SetSelected(page.others,s.shared)
     local w=page.content:GetWidth()
     local head=page.sharedHead
     head:SetShown(#sharedList>0)
@@ -1900,19 +1910,31 @@ function E:RefreshMarks()
         if i==own+1 then head:ClearAllPoints(); head:SetPoint("TOPLEFT",4,-y-8); y=y+28 end
         local r=page.rows[i]
         if not r then
+            -- 1.15: two tight lines (name and level; reason, guild and when
+            -- seen) and small icon buttons, so names and reasons get the room
+            -- and more players fit. Hover a row for its full reason.
             r=CreateFrame("Frame",nil,page.content); r:SetSize(w,ROW-4); page.rows[i]=r
-            r.icon=r:CreateTexture(nil,"ARTWORK"); r.icon:SetSize(28,28); r.icon:SetPoint("LEFT",4,0); FT:RoundIcon(r.icon)
-            r.name=FT:Label(r,"",14); r.name:SetPoint("TOPLEFT",40,-3); r.name:SetWidth(w-250); r.name:SetJustifyH("LEFT")
-            r.meta=FT:Label(r,"",11); r.meta:SetPoint("TOPLEFT",40,-21); r.meta:SetWidth(w-250); r.meta:SetJustifyH("LEFT"); r.meta:SetTextColor(.72,.66,.55)
+            r.icon=r:CreateTexture(nil,"ARTWORK"); r.icon:SetSize(26,26); r.icon:SetPoint("LEFT",4,0); FT:RoundIcon(r.icon)
+            r.name=FT:Label(r,"",13); r.name:SetPoint("TOPLEFT",38,-2); r.name:SetWidth(w-110); r.name:SetJustifyH("LEFT")
+            r.meta=FT:Label(r,"",11); r.meta:SetPoint("TOPLEFT",38,-19); r.meta:SetWidth(w-110); r.meta:SetJustifyH("LEFT"); r.meta:SetTextColor(.72,.66,.55)
             if r.meta.SetWordWrap then r.meta:SetWordWrap(false); r.name:SetWordWrap(false) end
-            r.remove=FT:QuietButton(r,"Remove",108,28,"delete"); r.remove:SetPoint("RIGHT",-2,0)
+            r.remove=FT:QuietButton(r,"",30,28,"delete"); r.remove:SetPoint("RIGHT",-2,0)
             FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild.")
-            r.note=FT:QuietButton(r,"Reason",96,28,"INV_Misc_Note_01"); r.note:SetPoint("RIGHT",r.remove,"LEFT",-6,0)
-            FT:Tooltip(r.note,"Reason","A few words, shown on the alert and their tooltip.")
+            r.note=FT:QuietButton(r,"",30,28,"INV_Misc_Note_01"); r.note:SetPoint("RIGHT",r.remove,"LEFT",-4,0)
+            FT:Tooltip(r.note,"Reason","Write why you marked them. Shown on the alert and their tooltip.")
+            for _,b in ipairs({r.remove,r.note}) do if b.icon then b.icon:ClearAllPoints(); b.icon:SetPoint("CENTER") end end
+            r:EnableMouse(true)
+            r:SetScript("OnEnter",function(owner)
+                if not owner.fullText then return end
+                GameTooltip:SetOwner(owner,"ANCHOR_RIGHT"); GameTooltip:SetText(owner.fullTitle or "",1,.82,0)
+                GameTooltip:AddLine(owner.fullText,1,1,1,true); GameTooltip:Show()
+            end)
+            r:SetScript("OnLeave",function() GameTooltip:Hide() end)
         end
         r:ClearAllPoints(); r:SetPoint("TOPLEFT",0,-y); y=y+ROW
         local B=FT.Bags
-        local reason=m.note and ("  |cffff8c73"..m.note.."|r") or "  |cff6f6656(no reason)|r"
+        local reason=m.note and ("|cffff8c73"..m.note.."|r") or "|cff6f6656No reason yet|r"
+        local grey="|cff8a7f6a"
         r.note:SetShown(not m.sharedBy)
         if r.stripe then r.stripe:SetShown(m.sharedBy==true) end
         if m.sharedBy then
@@ -1921,25 +1943,29 @@ function E:RefreshMarks()
             r.stripe:Show()
             r.icon:SetTexture(self:ClassIcon(sm.class))
             local cr,cg,cb=self:ClassColor(sm.class)
-            r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(sm))..(sm.note and ("  |cffcfa8ff"..sm.note.."|r") or ""))
             local d=self:Describe(sm)
-            r.meta:SetText((d~="" and (d.." · ") or "").."|cffbd8cffby "..(sm.by or "?").." ("..(sm.via=="friend" and "friend" or "guild")..")|r · "..(sm.seen and ("seen "..(B and B:Ago(sm.seen) or "?")) or "not seen yet"))
-            r.remove.label:SetText("Hide")
+            r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(sm))..(d~="" and ("  "..grey..d.."|r") or ""))
+            r.meta:SetText((sm.note and ("|cffcfa8ff"..sm.note.."|r") or "|cff6f6656No reason|r").."  "..grey.."by "..(sm.by or "?").." ("..(sm.via=="friend" and "friend" or "guild")..") · "..(sm.seen and ("seen "..(B and B:Ago(sm.seen) or "?")) or "not seen yet").."|r")
+            r.fullTitle=self:FullName(sm); r.fullText=(sm.note or "No reason given.").."\nMarked by "..(sm.by or "?").."."
+            r.remove.label:SetText("")
             r.remove:SetScript("OnClick",function() share:Hide(key) end)
             FT:Tooltip(r.remove,"Hide","No alert for this player from this shared mark. It stays hidden if it is shared again.")
         elseif m.isGuild then
             r.icon:SetTexture("Interface\\Icons\\INV_Shirt_GuildTabard_01")
-            r.name:SetText("|cffffd100<"..(m.name or "?")..">|r"..reason)
-            r.meta:SetText("Guild · every member is marked"..(m.seen and (" · seen "..(B and B:Ago(m.seen) or "?")) or ""))
-            r.remove.label:SetText("Remove"); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild.")
+            r.name:SetText("|cffffd100<"..(m.name or "?")..">|r  "..grey.."Guild: every member is marked|r")
+            r.meta:SetText(reason..(m.seen and ("  "..grey.."seen "..(B and B:Ago(m.seen) or "?").."|r") or ""))
+            r.fullTitle="<"..(m.name or "?")..">"; r.fullText=m.note or "No reason yet. Click the note button to write one."
+            r.remove.label:SetText(""); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild.")
             r.remove:SetScript("OnClick",function() self:UnmarkGuild(key) end)
             r.note:SetScript("OnClick",function() self:AskGuildReason(key) end)
         else
             r.icon:SetTexture(self:ClassIcon(m.class))
             local cr,cg,cb=self:ClassColor(m.class)
-            r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(m))..reason)
-            local d=self:Describe(m)..(m.guild and ("  <"..m.guild..">") or ""); r.meta:SetText((d~="" and (d.." · ") or "")..(m.seen and ("seen "..(B and B:Ago(m.seen) or "?")) or "not seen yet"))
-            r.remove.label:SetText("Remove"); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild."..(self:SharedWith() and " Also taken back from "..self:SharedWith().."." or ""))
+            local d=self:Describe(m)
+            r.name:SetText(string.format("|cff%02x%02x%02x%s|r",cr*255,cg*255,cb*255,self:FullName(m))..(d~="" and ("  "..grey..d.."|r") or ""))
+            r.meta:SetText(reason.."  "..grey..(m.guild and ("<"..m.guild.."> · ") or "")..(m.seen and ("seen "..(B and B:Ago(m.seen) or "?")) or "not seen yet").."|r")
+            r.fullTitle=self:FullName(m); r.fullText=(m.note or "No reason yet. Click the note button to write one.")..(m.guild and ("\n<"..m.guild..">") or "")
+            r.remove.label:SetText(""); FT:Tooltip(r.remove,"Remove mark","Stop alerting for this player or guild."..(self:SharedWith() and " Also taken back from "..self:SharedWith().."." or ""))
             r.remove:SetScript("OnClick",function() self:Unmark(key) end)
             r.note:SetScript("OnClick",function() self:AskReason(key) end)
         end
@@ -1996,7 +2022,7 @@ function markPage:Open()
             if s.shared then s.marks=true; FT.EnemyShare.syncAt=nil; FT.EnemyShare:RequestSync() end
             E:Apply()
         end)
-        FT:Tooltip(self.others,"Marks from guild and friends","A purple alert when you see a player a guildie or friend marked, with their name and reason. Needs Marked player alerts on (the same alert spot, size and sound).")
+        FT:Tooltip(self.others,"Marks shared with me","A purple alert when you see a player a guildie or friend marked, with their name and reason. Needs Marked player alerts on (the same alert spot, size and sound).")
         self.buttonsTop={mark,guild,byName,guildName,self.share,self.others}
         local scroll=CreateFrame("ScrollFrame","ForeverToolsEnemyMarksScroll",frame,"UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT",24,-262); scroll:SetPoint("BOTTOMRIGHT",-40,20)
@@ -2040,6 +2066,10 @@ function E:RefreshStats()
     local k,d=self:KDTotals()
     local n=#self:StatsList()
     local fights=k+d
+    if page.honor then
+        page.honor:SetText(E:HonorText() or "|cff8a7f6aThe game hasn't sent your honorable kills yet.|r")
+        page.hkWindow.label:SetText("Show on the PvP window: "..(s.hkWindow==false and "Off" or "On"))
+    end
     page.total:SetText(string.format("|cff7cff7cKills %d|r  ·  |cffff6a5aDeaths %d|r  ·  %d fights  ·  %d players%s",k,d,fights,n,fights>0 and string.format("  ·  |cffffd100%d%% won|r",math.floor(k/fights*100+.5)) or ""))
     -- Per class: kills-deaths under each class icon.
     local per={}
@@ -2079,6 +2109,113 @@ function E:RefreshStats()
     page.none:SetShown(#list==0)
     page.none:SetText(s.kd and "No fights counted yet." or "Turn on the tracker to count your fights.")
 end
+-- 1.15: honorable kills as the game counts them (Statistics > Kills >
+-- Honorable Kills), shown under the game's PvP window and on this page.
+local function hkSecret(v) return issecretvalue and issecretvalue(v) end
+local function hkNum(v) if hkSecret(v) then return nil end; v=tonumber(v); return v end
+local HK_STATS={total="Total Honorable Kills",world="World Honorable Kills",bg="Battleground Honorable Kills"}
+function E:HonorStatIDs()
+    if self.hkIDs then return self.hkIDs end
+    local ids={}
+    local okC,cats=pcall(GetStatisticsCategoryList or function() end)
+    if okC and type(cats)=="table" then
+        for _,cat in ipairs(cats) do
+            local okN,n=pcall(GetCategoryNumAchievements or function() end,cat)
+            for i=1,(hkNum(n) or 0) do
+                local okA,id,name=pcall(GetAchievementInfo,cat,i)
+                if okA and type(name)=="string" and not hkSecret(name) then
+                    for key,title in pairs(HK_STATS) do if name==title then ids[key]=id end end
+                end
+            end
+        end
+    end
+    if next(ids) then self.hkIDs=ids end
+    return ids
+end
+function E:HonorKills()
+    local out={}
+    local ids=self:HonorStatIDs()
+    for key,id in pairs(ids) do
+        local ok,v=pcall(GetStatistic,id)
+        if ok and type(v)=="string" and not hkSecret(v) then out[key]=tonumber((v:gsub("%D",""))) or 0 end
+    end
+    if not out.total and GetPVPLifetimeStats then local ok,hk=pcall(GetPVPLifetimeStats); out.total=ok and hkNum(hk) or nil end
+    if GetPVPSessionStats then local ok,today=pcall(GetPVPSessionStats); out.today=ok and hkNum(today) or nil end
+    return out
+end
+function E:HonorText(short)
+    local hk=self:HonorKills()
+    if not hk.total then return nil end
+    local parts={string.format("|cffffd100Honorable kills %d|r",hk.total)}
+    if hk.today then parts[#parts+1]="today "..hk.today end
+    if hk.world then parts[#parts+1]="world "..hk.world end
+    if hk.bg then parts[#parts+1]="battlegrounds "..hk.bg end
+    -- The PvP window bar is narrow: one short line.
+    if short then
+        local p={string.format("|cffffd100Honorable kills %d|r",hk.total)}
+        if hk.today then p[#p+1]="today "..hk.today end
+        if hk.world then p[#p+1]="world "..hk.world end
+        if hk.bg then p[#p+1]="BG "..hk.bg end
+        return table.concat(p," · ")
+    end
+    return table.concat(parts,"  ·  ")
+end
+-- On the game's PvP panel: one line under "Rank Points", in the same font
+-- and colors ("Honorable Kills:" gold, the number white). The panel has no
+-- name we can count on, so the "Rank Points" text is found when it shows.
+local hkScanned=setmetatable({},{__mode="k"})
+local function findRankPoints(frame,depth)
+    if not frame or depth>7 or not frame.GetRegions then return nil end
+    for _,r in ipairs({frame:GetRegions()}) do
+        if r.GetObjectType and r:GetObjectType()=="FontString" and r:IsShown() then
+            local ok,t=pcall(r.GetText,r)
+            if ok and type(t)=="string" and not hkSecret(t) and (t:find("^Rank Points") or t:find("^|c%x%x%x%x%x%x%x%xRank Points")) then return r end
+        end
+    end
+    for _,c in ipairs({frame:GetChildren()}) do
+        if c.IsShown and c:IsShown() then local f=findRankPoints(c,depth+1); if f then return f end end
+    end
+end
+function E:HonorLine()
+    local on=self:Settings().hkWindow~=false
+    local anchor
+    if on then
+        for _,name in ipairs({"PVPFrame","HonorFrame","PVPUIFrame","CharacterFrame"}) do
+            local f=_G[name]; if f and f:IsShown() then anchor=findRankPoints(f,0); if anchor then break end end
+        end
+    end
+    local line=self.hkLine
+    if not anchor then if line then line:Hide() end; return end
+    if not line or line:GetParent()~=anchor:GetParent() then
+        if line then line:Hide() end
+        line=anchor:GetParent():CreateFontString(nil,"ARTWORK"); self.hkLine=line
+    end
+    local font,size,flags=anchor:GetFont()
+    if font then line:SetFont(font,size,flags) elseif anchor.GetFontObject and anchor:GetFontObject() then line:SetFontObject(anchor:GetFontObject()) end
+    local sr,sg,sb=anchor:GetShadowColor(); local sx,sy=anchor:GetShadowOffset()
+    if sr then line:SetShadowColor(sr,sg,sb,1); line:SetShadowOffset(sx or 0,sy or 0) end
+    line:ClearAllPoints(); line:SetPoint("TOP",anchor,"BOTTOM",0,-8)
+    local hk=self:HonorKills()
+    line:SetText("|cffffd100Honorable Kills:|r "..(hk.total or 0)); line:Show()
+end
+do
+    local hooked={}
+    local ev=CreateFrame("Frame")
+    local function later() if C_Timer then C_Timer.After(0,function() E:HonorLine() end) end end
+    local function hook()
+        for _,name in ipairs({"PVPFrame","HonorFrame","PVPUIFrame","CharacterFrame"}) do
+            local f=_G[name]
+            if f and not hooked[f] and f.HookScript then hooked[f]=true; f:HookScript("OnShow",later) end
+        end
+        if not hooked.toggle and type(ToggleCharacter)=="function" and hooksecurefunc then hooked.toggle=true; hooksecurefunc("ToggleCharacter",later) end
+    end
+    for _,e in ipairs({"PLAYER_LOGIN","ADDON_LOADED","PLAYER_PVP_KILLS_CHANGED"}) do pcall(ev.RegisterEvent,ev,e) end
+    ev:SetScript("OnEvent",function(_,event)
+        if not FT.dbReady then return end
+        hook()
+        if event=="PLAYER_PVP_KILLS_CHANGED" then E:HonorLine(); if statsPage.frame and statsPage.frame:IsShown() then E:RefreshStats() end end
+    end)
+end
 function statsPage:Open()
     if not self.frame then
         local w=width("EnemyStats")
@@ -2088,6 +2225,7 @@ function statsPage:Open()
         self.toggle:SetScript("OnClick",function() local s=E:Settings(); s.kd=not s.kd; E:Apply(); E:RefreshStats() end)
         FT:Tooltip(self.toggle,"Kill and death tracker","Count your wins and losses against each enemy player.")
         self.total=FT:Label(frame,"",14); self.total:SetPoint("TOPLEFT",24,-110); self.total:SetWidth(w-48); self.total:SetJustifyH("LEFT")
+        self.honor=FT:Label(frame,"",12); self.honor:SetPoint("TOPLEFT",24,-188); self.honor:SetWidth(w-48); self.honor:SetJustifyH("LEFT")
         self.classes={}
         local cw=(w-48)/9
         for i,class in ipairs({"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}) do
@@ -2097,19 +2235,22 @@ function statsPage:Open()
             cell.text=FT:Label(frame,"",11); cell.text:SetPoint("TOP",cell.icon,"BOTTOM",0,-3)
             self.classes[i]=cell
         end
-        self.sort=FT:QuietButton(frame,"",(w-54)/2,30,"INV_Misc_Note_02"); self.sort:SetPoint("TOPLEFT",24,-190)
+        self.hkWindow=FT:QuietButton(frame,"",w-48,30,"Ability_DualWield"); self.hkWindow:SetPoint("TOPLEFT",24,-210)
+        self.hkWindow:SetScript("OnClick",function() local s=E:Settings(); s.hkWindow=(s.hkWindow==false); E:HonorLine(); E:RefreshStats() end)
+        FT:Tooltip(self.hkWindow,"Honorable kills on the PvP window","Your honorable kills on the game's PvP window, under Rank Points.")
+        self.sort=FT:QuietButton(frame,"",(w-54)/2,30,"INV_Misc_Note_02"); self.sort:SetPoint("TOPLEFT",24,-258)
         FT:MakeChoice(self.sort,SORTS,function() return E:Settings().statsSort or "fights" end,function(v) E:Settings().statsSort=v; E:RefreshStats() end)
         FT:Tooltip(self.sort,"Order","How the list is sorted.")
         local reset=FT:QuietButton(frame,"Forget all",(w-54)/2,30,"reset"); reset:SetPoint("LEFT",self.sort,"RIGHT",6,0)
         reset:SetScript("OnClick",function() FT:Confirm("Forget every kill and death counted so far?",function() FT.db.enemyKD={}; E:RefreshStats() end) end)
         FT:Tooltip(reset,"Forget all","Start counting from zero. Asks first.")
         local scroll=CreateFrame("ScrollFrame","ForeverToolsEnemyStatsScroll",frame,"UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT",24,-230); scroll:SetPoint("BOTTOMRIGHT",-40,20)
+        scroll:SetPoint("TOPLEFT",24,-298); scroll:SetPoint("BOTTOMRIGHT",-40,20)
         self.content=CreateFrame("Frame",nil,scroll); self.content:SetSize(w-72,1); scroll:SetScrollChild(self.content)
         FT:AutoHideScrollBar(scroll)
         self.rows={}
-        self.none=FT:Label(frame,"",12); self.none:SetPoint("TOPLEFT",24,-236); self.none:SetTextColor(.66,.59,.48)
-        FT:Sections(frame,{{"Totals",self.total},{"Players",self.sort}})
+        self.none=FT:Label(frame,"",12); self.none:SetPoint("TOPLEFT",24,-304); self.none:SetTextColor(.66,.59,.48)
+        FT:Sections(frame,{{"Totals",self.total},{"Honorable kills",self.honor},{"Players",self.sort}})
     end
     E:RefreshStats(); self.frame:Show()
 end

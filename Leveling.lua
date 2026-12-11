@@ -259,7 +259,7 @@ function Leveling:Update()
     self.line:SetAlpha((not self.moving and self:MaxLevel()) and 0 or 1)
     local stats=self:Stats()
     local lines=stats and self:Lines(stats) or {}
-    if #lines==0 and self.moving then lines={{{"Leveling stats — choose what to show"}}} end
+    if #lines==0 and self.moving then lines={{{"Leveling stats: choose what to show"}}} end
     -- Lay out each line from its pieces, then line them up on the chosen side.
     local pad=s.background and 8 or 2
     local lineHeight=s.fontSize+3

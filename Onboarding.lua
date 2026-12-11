@@ -43,11 +43,57 @@ local function newsCard(parent)
     card.try.label:ClearAllPoints(); card.try.label:SetPoint("CENTER"); card.try.label:SetJustifyH("CENTER")
     FT:Tooltip(card.try,function() return card.note and card.note.title or "" end,function()
         local note=card.note; if not note then return "" end
+        if note.copy then return "Shows the link, ready to copy." end
+        if note.demo then return "Shows how it looks, next to this window."..(note.where and (" Settings: "..note.where..".") or "") end
         if not note.try then return "Opens its page." end
         if note.try.get and note.try.get() then return "On now. Click to turn it off again." end
         return "Turns it on now. Click again to turn it off."..(note.where and (" Settings: "..note.where..".") or "")
     end)
     return card
+end
+-- A card's "Show me": a box next to this window that shows the feature
+-- working (a sample, so it never depends on your bars, group or settings).
+-- It stays until you click again, pick another card or close the window.
+function Onboarding:DemoPanel()
+    local p=self.demoPanel
+    if p then return p end
+    p=CreateFrame("Frame","ForeverToolsWhatsNewDemo",self.news)
+    p:SetFrameStrata("DIALOG"); p:SetFrameLevel((self.news:GetFrameLevel() or 1)+2)
+    FT:Panel(p)
+    p.title=FT:Label(p,"",13,true); p.title:SetPoint("TOPLEFT",14,-12); p.title:SetTextColor(1,.82,0)
+    p.hint=FT:Label(p,"",11); p.hint:SetPoint("BOTTOMLEFT",14,10); p.hint:SetPoint("BOTTOMRIGHT",-14,10)
+    p.hint:SetJustifyH("LEFT"); p.hint:SetTextColor(.66,.59,.48)
+    p.body=CreateFrame("Frame",nil,p); p.body:SetPoint("TOPLEFT",12,-36)
+    p:Hide()
+    self.news:HookScript("OnHide",function() self:ShowNote(nil) end)
+    self.demoPanel=p
+    return p
+end
+function Onboarding:ShowNote(note)
+    local last=self.showing
+    if last then pcall(last.demo,self.demoPanel.body,false); self.showing=nil; self.demoPanel:Hide() end
+    if last==note or not note then self:PaintButtons(); return end
+    local p=self:DemoPanel()
+    local ok,w,h=pcall(note.demo,p.body,true)
+    if not ok then if note.open then FT:OpenModule(note.open) end; self:PaintButtons(); return end
+    w,h=math.max(216,w or 200),h or 60
+    p.body:SetSize(w,h)
+    -- A long settings path takes two lines.
+    local hint=note.where and ("Settings: "..note.where) or ""
+    p:SetSize(w+24,h+70+(#hint*5.6>w and 14 or 0))
+    p:ClearAllPoints(); p:SetPoint("TOPRIGHT",self.news,"TOPLEFT",-8,0)
+    p.title:SetText(note.title)
+    p.hint:SetText(hint)
+    p:Show()
+    self.showing=note
+    self:PaintButtons()
+end
+-- "Show me" reads "Hide" on the card that is showing.
+function Onboarding:PaintButtons()
+    for _,card in ipairs(self.news and self.news.cards or {}) do
+        local n=card.note
+        if card.try and n and n.demo then card.try.label:SetText(self.showing==n and "Hide" or "Show me") end
+    end
 end
 function Onboarding:ShowWhatsNew()
     local entry=FT.changelog and FT.changelog[1]
@@ -83,7 +129,7 @@ function Onboarding:ShowWhatsNew()
     local index=0
     for _,note in ipairs(entry.notes) do
       -- A note for some classes only (Poised: energy users).
-      if not (type(note)=="table" and note.classes and myClass and not note.classes[myClass]) then
+      if not (type(note)=="table" and ((note.classes and myClass and not note.classes[myClass]) or (note.guild and not FT:InGuildPortal()))) then
         index=index+1
         local card=frame.cards[index] or newsCard(frame); frame.cards[index]=card
         local icon,title,text
@@ -104,18 +150,24 @@ function Onboarding:ShowWhatsNew()
         if title then card.text:SetPoint("TOPLEFT",card.title,"BOTTOMLEFT",0,-2) else card.text:SetPoint("LEFT",42,0) end
         card.text:SetText(text or "")
         -- A note with try={get,set} switches its setting; open="Module" shows the page.
-        local try=type(note)=="table" and (note.try or note.open) and note
+        -- copy="link" shows the link in a box to copy (the support page).
+        -- show=function(on) shows the feature itself for a few seconds.
+        local try=type(note)=="table" and (note.try or note.open or note.copy or note.demo) and note
         card.title:SetWidth(NEWS_WIDTH - (try and 164 or 92)); card.text:SetWidth(NEWS_WIDTH - (try and 164 or 92))
         card.try:SetShown(try~=nil and try~=false); card.note=try or nil
         if try then
             local function refresh()
                 local on=try.try and try.try.get and try.try.get()
-                card.try.label:SetText(try.try and (on and "On" or "Try it") or "Show me")
+                card.try.label:SetText(try.copy and "Copy link" or try.try and (on and "On" or "Try it") or (try.demo and self.showing==try) and "Hide" or "Show me")
                 FT:SetSelected(card.try,on==true)
             end
             card.try:SetScript("OnClick",function()
                 if InCombatLockdown() then FT:Toast("Leave combat first.",3); return end
-                if try.try then
+                if try.copy then
+                    FT:CopyBox(try.title,try.copy,"Press Ctrl+C to copy the link, then paste it in your browser.")
+                elseif try.demo then
+                    Onboarding:ShowNote(try)
+                elseif try.try then
                     local on=not (try.try.get and try.try.get())
                     try.try.set(on)
                     FT:Toast(on and (try.title.." is on. Click again to turn it off.") or (try.title.." is off."),3)

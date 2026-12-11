@@ -183,7 +183,7 @@ function S:Open()
     if not self.frame then
         local frame=FT:Window("ForeverToolsAlertStackPage","Alert stack",540,560); self.frame=frame
         FT:PageInfo(frame,"Alert stack","ForeverTools' small alerts share one place on screen. Only alerts with something to show appear, stacked in a fixed order; the stack closes up when one goes.\n\nEach alert keeps its own settings. Take one out of the stack and it gets its own place again.")
-        local intro=FT:Label(frame,"Alerts in one place, resized to fit what shows.",14); intro:SetPoint("TOPLEFT",24,-68); intro:SetWidth(380)
+        local intro=FT:Label(frame,"Alerts in one place, resized to fit what shows.",14); intro:SetPoint("TOPLEFT",24,-68); intro:SetWidth(492)
         self.previewButton=FT:TopPreview(frame,intro,{get=function() return self.moving==true end,set=function(on) self:SetMoving(on) end})
         local y=-110
         self.memberButtons={}

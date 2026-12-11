@@ -263,7 +263,6 @@ local toggles={
     {"countFullNames","Full character names","character","First and last names. Alts need one login."},
     {"countShift","Only while Shift is held","INV_Misc_Key_03","Show counts only while holding Shift."},
     {"countSpacer","Empty line before","INV_Misc_Note_01","An empty line before the counts."},
-    {"countRecipes","Recipes: known by","INV_Scroll_03","On recipes (patterns, plans, formulas...), next to the name: a check mark for your characters with that profession who know it, a cross for those who don't yet, a ? for one not checked. Each character is checked when it opens that profession's window."},
 }
 function Counts:Refresh()
     if not self.frame then return end
@@ -275,6 +274,8 @@ function Counts:Refresh()
         local b=self.buttons[entry[1]]
         b.label:SetText(entry[2]..": "..(s[entry[1]] and "On" or "Off")); FT:SetSelected(b,s[entry[1]])
     end
+    local r=self.recipeButton
+    if r then r.label:SetText("Known by: "..(s.countRecipes and "On" or "Off")); FT:SetSelected(r,s.countRecipes) end
     local spacer=self.buttons.countSpacer
     spacer:SetEnabled(s.countPlace=="inside"); spacer:SetAlpha(s.countPlace=="inside" and 1 or .45)
     self:RenderPreview()
@@ -323,7 +324,9 @@ function Counts:Open()
         FT:PageInfo(frame,"Item counts","How many you have of an item, on its tooltip: bags, bank, other characters on this ruleset and the guild bank.\n\nEach character needs one login; banks are read when opened.")
         local function section(x,y,title,icon)
             local h=FT:Label(frame,title,16,true); h:SetPoint("TOPLEFT",x,y); h:SetTextColor(1,.82,0)
-            FT:SectionHeading(h,icon,x>100 and 120 or 200)
+            -- Exactly as wide as the rows under it, so the bar never runs
+            -- into the other column (it did: "What to show" over "Where").
+            FT:SectionHeading(h,icon,nil,nil,x>100 and 244 or 300)
         end
         section(24,-66,"What to show","INV_Misc_Note_04")
         self.toggle=FT:AccentButton(frame,"",300,34,"INV_Misc_Note_04"); self.toggle:SetPoint("TOPLEFT",24,-96)
@@ -343,6 +346,12 @@ function Counts:Open()
             FT:Tooltip(b,entry[2],entry[4])
             self.buttons[key]=b
         end
+        -- Known by: its own switch, it works with item counts off too.
+        section(24,-178-#toggles*38-8,"Recipes","INV_Scroll_03")
+        self.recipeButton=FT:QuietButton(frame,"",300,32,"INV_Scroll_03"); self.recipeButton:SetPoint("TOPLEFT",24,-178-#toggles*38-38)
+        self.recipeButton:SetScript("OnClick",function() local s=settings(); s.countRecipes=not s.countRecipes; self:Refresh(); if FT.RefreshHub then pcall(FT.RefreshHub,FT) end end)
+        FT:Tooltip(self.recipeButton,"Recipes: known by","On recipes (patterns, plans, formulas...), next to the name: a check mark for your characters with that profession who know it, a cross for those who don't yet. Each character is read when it opens that profession's window. Works with item counts off too.")
+        self.buttons.countRecipes=self.recipeButton
         local divider=frame:CreateTexture(nil,"ARTWORK"); divider:SetColorTexture(.61,.51,.31,.6); divider:SetWidth(1)
         divider:SetPoint("TOPLEFT",338,-96); divider:SetPoint("BOTTOMLEFT",338,24)
         local R=352
@@ -352,7 +361,7 @@ function Counts:Open()
         self.place.onSelect=function(value) settings().countPlace=value; self:Refresh() end
         self.place:SetScript("OnClick",function(owner) owner.value=settings().countPlace; owner.menuWidth=316; FT:ShowChoices(owner) end)
         FT:Tooltip(self.place,"Place","Where the counts show.")
-        local ph=FT:Label(frame,"Preview",16,true); ph:SetPoint("TOPLEFT",R,-146); ph:SetTextColor(1,.82,0); FT:SectionHeading(ph,"INV_Misc_Note_01",120)
+        local ph=FT:Label(frame,"Preview",16,true); ph:SetPoint("TOPLEFT",R,-146); ph:SetTextColor(1,.82,0); FT:SectionHeading(ph,"INV_Misc_Note_01",nil,nil,244)
         local p=CreateFrame("Frame",nil,frame); p:SetPoint("TOPLEFT",R,-178); p:SetSize(244,300)
         local function box()
             local b=CreateFrame("Frame",nil,p); b:SetWidth(244); FT:RoundedFill(b,0,0,0,.88)

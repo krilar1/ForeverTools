@@ -126,6 +126,7 @@ end
 -- Start, stop, continue -----------------------------------------------------------
 function L:Start(manual)
     if self:Open() then return self:Open() end
+    if not FT:InGuildPortal() then return nil end
     local zone,id=instanceInfo()
     if not inRaidInstance() then zone=text(GetRealZoneText and GetRealZoneText()) or zone end
     local t=now()
@@ -299,7 +300,7 @@ local PULL={D4=function(m) return m:find("^PT\t") end,D5=function(m) return m:fi
 function L:AskReload()
     if InCombatLockdown() then self.askAfterFight=true; return end
     self.askAfterFight=nil
-    FT:Confirm("Raid log saved – reload now so it uploads to the portal?",function() if not InCombatLockdown() then ReloadUI() end end,false,{yes="Reload",no="Later"})
+    FT:Confirm("Raid log saved. Reload now so it uploads to the portal?",function() if not InCombatLockdown() then ReloadUI() end end,false,{yes="Reload",no="Later"})
 end
 -- Watching ------------------------------------------------------------------------------
 local events=CreateFrame("Frame")
@@ -329,6 +330,8 @@ end
 -- Where you are now: start, continue or finish.
 function L:Place()
     if not FT.dbReady then return end
+    -- Only Depression members log raids; a log already open ends normally.
+    if not self:Open() and not FT:InGuildPortal() then return end
     local r=self:Open()
     local inside=inRaidInstance()
     local _,id=instanceInfo()

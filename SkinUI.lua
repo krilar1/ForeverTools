@@ -447,7 +447,7 @@ function S:Open()
                     if v~="off" then self:Settings()[k]=true end
                 end
                 self:Apply() end)
-        FT:Tooltip(self.partyRound,"Round corners","Rounded corners on the raid-style party frames (Edit Mode > Party frames > Use raid-style) and the raid frames. With the skin on, those frames also get its border, a soft shadow and a darker background, like your skinned buffs.")
+        FT:Tooltip(self.partyRound,"Round corners","Rounded corners on the raid-style party frames (Edit Mode > Party frames > Use raid-style) and the raid frames. With the skin on, those frames also get its border and a soft shadow, like your skinned buffs.")
         self.microOutline=FT:QuietButton(self.frame,"",205,32,"skins")
         self.microOutline:SetScript("OnClick",function() local s=self:Area("micro");s.hideSecondary=not s.hideSecondary;self:Apply() end)
         FT:Tooltip(self.microOutline,"Extra micro menu outline","The outer border of the micro menu.")

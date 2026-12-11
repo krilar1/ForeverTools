@@ -158,6 +158,12 @@ function M:RowMenu(owner, entry)
         list[#list + 1] = {value = "moveChar", label = "Move to Character macros", icon = self:ClassIcon(classKey()),
             tooltip = "Only this character gets it. It stays on your action bars."}
     end
+    -- Added: rename the game's macro (the name under the button).
+    local wowIndex = not hidden and (charIndex or self:GeneralIndex(entry))
+    if wowIndex then
+        list[#list + 1] = {value = "rename", label = "Rename", icon = "Interface\\Icons\\INV_Misc_Note_05",
+            tooltip = "The name the game shows for this macro (up to 16 letters). Empty: no name under the button."}
+    end
     local body = self:DefaultBody(entry)
     if KT:MacroBody(entry, body) ~= body then
         list[#list + 1] = {value = "default", label = "Restore its original text", icon = "Interface\\Icons\\" .. KT.icons.reset, tooltip = "Forget your edits. Asks first."}
@@ -178,6 +184,7 @@ function M:RowMenu(owner, entry)
         elseif value == "moveChar" then self:MoveTab(entry, "Character")
         elseif value == "hide" then self:SetHidden(entry, true)
         elseif value == "delete" then self:DeleteEntry(entry)
+        elseif value == "rename" then self:RenameEntry(entry, wowIndex)
         elseif value == "default" then
             KT:Confirm("Restore the original text of " .. entry.name .. "? Your edits are forgotten.", function()
                 local record = KT:MacroRecord(entry); record.body = false; record.dirty = nil
@@ -187,6 +194,24 @@ function M:RowMenu(owner, entry)
         end
     end
     KT:ShowChoices(owner)
+end
+-- Rename the game's macro. Remembered, so adding it again keeps the name.
+function M:RenameEntry(entry, index)
+    if InCombatLockdown() then self:Status("Leave combat before renaming macros.", true); return end
+    local current = GetMacroInfo and GetMacroInfo(index) or ""
+    current = type(current) == "string" and current:match("^%s*(.-)%s*$") or ""
+    KT:AskText("New name for " .. entry.name .. "\n(up to 16 letters, empty for no name)", current, function(text)
+        if InCombatLockdown() then self:Status("Leave combat before renaming macros.", true); return end
+        text = (text or ""):sub(1, 16)
+        -- Still the same macro? (The list could be older than the game's.)
+        local _, _, body = GetMacroInfo(index)
+        if not body then self:Status("That macro is gone. Open the list again.", true); return end
+        if not pcall(EditMacro, index, text == "" and " " or text, nil, nil) then self:Status("The game didn't take that name.", true); return end
+        KT.db.macroNames = type(KT.db.macroNames) == "table" and KT.db.macroNames or {}
+        KT.db.macroNames[KT:MacroKey(entry)] = text ~= "" and text or nil
+        self:Status(text ~= "" and ("Renamed to " .. text .. ".") or "Name removed.")
+        self:RenderList()
+    end, 16)
 end
 -- Which tab it was added to: "General", "Character", "both" (nil: can't tell).
 function M:AddedTab(entry)
@@ -930,12 +955,12 @@ function M:CreateSettings()
     -- New poisons, mana gems and weapons (MacroWatch.lua).
     self.updatesButton = KT:QuietButton(frame, "", W - 48, 32, "macros"); self.updatesButton:SetPoint("TOPLEFT", 24, -416)
     KT:MakeChoice(self.updatesButton, {
-        {"ask", "Ask", "A question when a better poison or mana gem, or a new weapon, means your macros should change."},
+        {"ask", "Ask", "A question when a better poison or mana gem, a new weapon, or new food or drink means your macros should change."},
         {"auto", "Automatically", "Your macros change by themselves (a short message says so)."},
         {"off", "Off", "Your macros are never changed for you."},
-    }, function() return KT.MacroWatch and KT.MacroWatch:Mode() or "ask" end, function(value) KT.db.macroUpdates = value; if value ~= "auto" then KT.db.macroFamilyAuto = nil end; self:UpdateUpdatesButton() end)
-    KT:Tooltip(self.updatesButton, "Update macros", "When a better poison or mana gem is in your bags, or you equip a new weapon your weapon swap macros don't use. Every macro counts, your own too. /ft weaponswap shows your weapon swaps any time.")
-    hint(self.updatesButton, "New poisons, mana gems and weapons: ask first, change by themselves, or never.")
+    }, function() return KT.MacroWatch and KT.MacroWatch:Mode() or "ask" end, function(value) KT.db.macroUpdates = value; if value ~= "auto" then KT.db.macroFamilyAuto = nil; KT.db.macroFoodAuto = nil end; self:UpdateUpdatesButton() end)
+    KT:Tooltip(self.updatesButton, "Update macros", "When a better poison or mana gem is in your bags, you equip a new weapon your weapon swap macros don't use, or you eat or drink something new from a stack of 5 or more. Every macro counts, your own too. /ft weaponswap shows your weapon swaps any time.")
+    hint(self.updatesButton, "New poisons, mana gems, weapons, food and drink: ask first, change by themselves, or never.")
     self:UpdateUpdatesButton()
     self.deleteButton = KT:QuietButton(frame, "Delete Character macros...", W - 48, 32, "delete"); self.deleteButton:SetPoint("TOPLEFT", 24, -276)
     self.deleteButton.options = function()

@@ -4,7 +4,7 @@ local _,FT=...
 -- corners, like the skinned buff icons. Party and raid each have their own
 -- switch and look.
 -- With the Party frames skin on they also get its look: a border in its
--- border color, a soft shadow and a background darkened in its color.
+-- border color and a soft shadow (the background stays the game's).
 -- Each corner is cut by a small mask, so the corners stay the same size on
 -- any frame size. Only the frames' own textures are masked; nothing secure
 -- is changed. Masks are added out of combat (they stay on in a fight).
@@ -20,8 +20,8 @@ function P:Size(key)
     if skins:Settings()[key]~=true then return nil end
     return SIZES[skins:Area(key).round]
 end
--- The skin's look (Skins > Party frames on): border, shadow and a darker
--- background, like the skinned buff icons. nil: the game's look.
+-- The skin's look (Skins > Party frames on): border and shadow, like the
+-- skinned buff icons. nil: the game's look.
 function P:Look(key)
     key=key or "party"
     local skins=S(); if not (skins and FT.dbReady) then return nil end
@@ -201,12 +201,10 @@ function P:Skin(frame,look,radius)
     -- (No sheen or light edge: the action buttons have none.)
     if frame.ftSheen then frame.ftSheen:Hide() end
     if frame.ftEdge then frame.ftEdge:Hide() end
-    -- The background, darkened in the skin's color.
-    if bg and bg.SetVertexColor then
-        if not frame.ftBgColor then frame.ftBgColor={bg:GetVertexColor()} end
-        local f=look.color or {0,0,0}
-        bg:SetVertexColor(f[1],f[2],f[3],math.max(.6,tonumber(look.opacity) or 1))
-    end
+    -- The background behind the health bar stays the game's (1.15): tinted
+    -- in the skin's color it went white with Class colors on a priest.
+    -- Put back what older versions changed.
+    if bg and frame.ftBgColor and bg.SetVertexColor then bg:SetVertexColor(unpack(frame.ftBgColor)); frame.ftBgColor=nil end
     -- The game's square border lines would show inside the rounded border.
     for _,k in ipairs(BORDERS) do local t=frame[k]; if t and t.SetAlpha then t:SetAlpha(0) end end
 end

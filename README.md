@@ -1,6 +1,6 @@
 # ForeverTools
 
-**Quality-of-life tools for WoW: Forever — version 1.14.0.**
+**Quality-of-life tools for WoW: Forever — version 1.15.0.**
 
 ForeverTools brings everyday interface adjustments and useful tools together in
 one place. Everything starts **off**, so the game looks like Blizzard's until you
@@ -394,6 +394,11 @@ the home window. Use **`/rl`** to reload the UI.
   [DISTRIBUTION.md](DISTRIBUTION.md) for distribution notes.
 - Native WoW icons are referenced from the installed game; their image files
   are not bundled. Third-party components retain their respective licenses.
+
+## Support
+
+Help, questions and bug reports: https://krilar.no/support/
+(in game: System → General → Support page, or `/ft support`).
 
 ## License
 

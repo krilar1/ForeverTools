@@ -159,6 +159,7 @@ function Tip:ApplyTooltip(tip)
     if tip.ftAddonHelp then return end
     local s=self:Settings(); local prefix=tip:GetName()
     if not prefix then return end
+    tip.ftFonted=true
     for index=1,(tip.NumLines and tip:NumLines() or 0) do
         for _,side in ipairs({"Left","Right"}) do
             local region=_G[prefix.."Text"..side..index]
@@ -240,10 +241,13 @@ function Tip:PlaceRank(tip,prefix)
     label:ClearAllPoints(); label:SetPoint("BOTTOMLEFT",region,"BOTTOMLEFT",before+(space-bars),1)
     label:Show()
 end
-function Tip:RestoreTooltipFont(tip)
+-- every: all lines we ever sized (a cleared tooltip has no lines to count).
+function Tip:RestoreTooltipFont(tip,every)
     local prefix=tip and tip.GetName and tip:GetName()
     if not prefix then return end
-    for index=1,(tip.NumLines and tip:NumLines() or 0) do
+    local count=tip.NumLines and tip:NumLines() or 0
+    if every then count=math.max(count,40) end
+    for index=1,count do
         for _,side in ipairs({"Left","Right"}) do
             local region=_G[prefix.."Text"..side..index]
             local original=region and self.originals[region]

@@ -30,11 +30,11 @@ end
 function Glow:Has()
     if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
         local ok,aura=pcall(C_UnitAuras.GetPlayerAuraBySpellID,POISED)
-        if ok and aura and not secret(aura) then return true end
+        if ok and not secret(aura) and aura then return true end
     end
     if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
         local ok,aura=pcall(C_UnitAuras.GetAuraDataBySpellName,"player","Poised","HELPFUL")
-        if ok and aura and not secret(aura) then return true end
+        if ok and not secret(aura) and aura then return true end
     end
     return false
 end

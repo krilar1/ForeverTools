@@ -89,6 +89,16 @@ function Reminder:Settings()
     if type(s.foodStat)~="boolean" then s.foodStat=false end
     -- Camp items (tent, Cozy Sleeping Bag): off by default, only while leveling.
     if type(s.camp)~="boolean" then s.camp=false end
+    -- 1.15: tent and sleeping bag have their own switch and their own look
+    -- (and own text). Before, one "Camp items" switch and look for both.
+    if type(s.campTent)~="boolean" then s.campTent=s.camp end
+    if type(s.campBag)~="boolean" then s.campBag=s.camp end
+    s.camp=s.campTent or s.campBag
+    if type(s.styles)=="table" and type(s.styles.camp)=="table" then
+        local old=s.styles.camp; s.styles.camp=nil
+        if s.styles.campBag==nil then s.styles.campBag=old end
+        if s.styles.campTent==nil then local copy={}; for k,v in pairs(old) do copy[k]=type(v)=="table" and {unpack(v)} or v end; s.styles.campTent=copy end
+    end
     -- Unspent talent points: off by default.
     if type(s.talents)~="boolean" then s.talents=false end
     -- Elemental Attractor (1.13.0): in a dungeon, carrying it, without its
@@ -152,6 +162,29 @@ local function isFood(id)
     return classID==0
 end
 Reminder.IsFood=isFood
+-- Food you are too low to eat doesn't count (a level 11 with level 15 food
+-- got an XP food reminder). Level from the item info, else from the
+-- tooltip's "Requires Level" line.
+local function tooLow(id,data)
+    local okL,level=pcall(UnitLevel,"player")
+    if not (okL and safe(level) and type(level)=="number") then return false end
+    local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local need
+    if get then
+        local ok,_,_,_,_,minLevel=pcall(get,id)
+        if ok and safe(minLevel) and type(minLevel)=="number" then need=minLevel end
+    end
+    if not need and type(data)=="table" and type(data.lines)=="table" then
+        local pattern=type(ITEM_MIN_LEVEL)=="string" and ITEM_MIN_LEVEL:gsub("%%d","(%%d+)") or "Requires Level (%d+)"
+        for _,line in ipairs(data.lines) do
+            local left=line.leftText
+            if safe(left) and type(left)=="string" then
+                local n=tonumber(left:match(pattern)); if n then need=n; break end
+            end
+        end
+    end
+    return need~=nil and need>level
+end
 function Reminder:FoodKinds()
     -- A bag read with an item text missing is tried again a few seconds later
     -- (before, it was kept until the bags changed: no XP food reminder).
@@ -175,6 +208,7 @@ function Reminder:FoodKinds()
                     local food=isFood(id)
                     local okTip,data=false,nil
                     if food then okTip,data=pcall(C_TooltipInfo.GetBagItem,bag,slot) end
+                    if food and tooLow(id,okTip and data) then food=false; okTip=false end
                     local text,hidden
                     if food then
                         if okTip then text,hidden=tooltipText(data) else hidden=true end
@@ -192,6 +226,37 @@ function Reminder:FoodKinds()
     self.foodKinds=kinds; self.foodKindsAt=GetTime()
     if kinds.unsure and not kinds.xp and self.foodTries<3 then C_Timer.After(3.5,function() if FT.dbReady and self.Refresh then self:Refresh() end end) end
     return kinds
+end
+-- /ft fooddebug: why the XP / stat food notice shows or not.
+function Reminder:FoodDebug()
+    local s=self:Settings()
+    local fighting=self:Fighting()
+    print("|cffd9b45aForeverTools food|r food="..tostring(s.food).." when="..tostring(s.foodWhen).." leveling="..tostring(self:Leveling()).." stat="..tostring(s.foodStat))
+    print("wanted="..tostring(self:FoodWanted()).." here="..tostring(self:ShowsHere("selfWhere")).." fighting="..tostring(fighting).." paused="..tostring(self:Suppressed(fighting and self:CombatAny())))
+    self.foodKinds=nil
+    local kinds=self:FoodKinds()
+    print("bags: xp="..tostring(kinds.xp).." stat="..tostring(kinds.stat).." unsure="..tostring(kinds.unsure).." unknown="..tostring(kinds.unknown))
+    local xp,stat=self:FoodBuffs()
+    print("buff on you: xp="..tostring(xp).." stat="..tostring(stat))
+    local okL,level=pcall(UnitLevel,"player")
+    local seen={}
+    for bag=0,(tonumber(NUM_TOTAL_EQUIPPED_BAG_SLOTS) or tonumber(NUM_BAG_SLOTS) or 4) do
+        local okC,count=pcall(C_Container.GetContainerNumSlots,bag)
+        for slot=1,(okC and safe(count) and type(count)=="number" and count or 0) do
+            local okI,id=pcall(C_Container.GetContainerItemID,bag,slot)
+            if okI and safe(id) and type(id)=="number" and not seen[id] and isFood(id) then
+                seen[id]=true
+                local okT,data=pcall(C_TooltipInfo.GetBagItem,bag,slot)
+                local text,hidden; if okT then text,hidden=tooltipText(data) end
+                local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+                local okN,name,_,_,_,minLevel=pcall(get,id)
+                print("  "..tostring(okN and name or id).." needs="..tostring(minLevel).." you="..tostring(okL and level).." tooLow="..tostring(tooLow(id,okT and data))
+                    .." xpText="..tostring(text and text:find("experience",1,true) and true or false).." hidden="..tostring(hidden))
+            end
+        end
+    end
+    local list={}; for _,e in ipairs(self.missing or {}) do list[#list+1]=e.message or e.name end
+    print("notices now: "..(#list>0 and table.concat(list," | ") or "none"))
 end
 -- Which food buffs you have now: xp, stat (nil when the game hides it).
 function Reminder:FoodBuffs()
@@ -342,6 +407,12 @@ function Reminder:TownRestingNow()
     if not IsResting then return false,"no IsResting" end
     local ok,resting=pcall(IsResting)
     if not (ok and safe(resting) and resting) then return false,"not resting" end
+    -- 1.15: the sleeping bag puts "Resting" (1331671) on you (Lars).
+    local getID=C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if getID then
+        local okB,bag=pcall(getID,1331671)
+        if okB and not (issecretvalue and issecretvalue(bag)) and bag then return false,"sleeping bag (Resting buff)" end
+    end
     local has=myAuraByName(WELL_RESTED,"Well-Rested")
     if has==true and not self:CampBlocked() then return false,"sleeping bag" end
     return true,"inn or city"
@@ -376,24 +447,24 @@ function Reminder:CampNotices()
     if myAura(CAMP_BENEFITS)==true then return {} end
     local out,later={},nil
     local function recheck(t) if t and t>0 and (not later or t<later) then later=t end end
-    if items.tent then
+    if items.tent and s.campTent then
         local boosted=myAura(BOOSTED_REST)
         local rested=GetXPExhaustion and GetXPExhaustion() or 0
         -- Only with no rested XP at all (below 5% it kept nagging). Unknown: quiet.
         local enough=not safe(rested) or type(rested)~="number" or rested>0
         local wait=self:ItemWait(items.tent)
         if boosted==false and not enough and wait==0 then
-            out[#out+1]={name=items.tent.name,message="Use your "..items.tent.name.." (+5% rested XP)",spell={icon=items.tent.icon}}
+            out[#out+1]={name=items.tent.name,message="Use your "..items.tent.name.." (+5% rested XP)",spell={icon=items.tent.icon},styleKey="campTent"}
         end
         recheck(wait)
     end
-    if items.bag then
+    if items.bag and s.campBag then
         local has,left=myAuraByName(WELL_RESTED,"Well-Rested")
         local wait=self:ItemWait(items.bag)
         local soon=(s.campRefresh or 5)*60
         if wait==0 then
-            if has==false then out[#out+1]={name="Cozy Sleeping Bag",message="Use your sleeping bag (+3% XP)",spell={icon=items.bag.icon}}
-            elseif has==true and left and soon>0 and left<=soon then out[#out+1]={name="Cozy Sleeping Bag",message="Sleeping bag: Well-Rested ends in "..math.max(1,math.ceil(left/60)).." min",spell={icon=items.bag.icon}}
+            if has==false then out[#out+1]={name="Cozy Sleeping Bag",message="Use your sleeping bag (+3% XP)",spell={icon=items.bag.icon},styleKey="campBag",min=""}
+            elseif has==true and left and soon>0 and left<=soon then local m=math.max(1,math.ceil(left/60)); out[#out+1]={name="Cozy Sleeping Bag",message="Sleeping bag: Well-Rested ends in "..m.." min",spell={icon=items.bag.icon},styleKey="campBag",min=m.." min"}
             elseif has==true and left and soon>0 then recheck(left-soon+1) end
         end
         recheck(wait)
@@ -714,6 +785,18 @@ function Reminder:ShowsHere(field)
     local where=self:Settings()[field]
     return where[self:Place()]==true
 end
+-- A notice's own places (1.15: Righteous Fury only in dungeons, say), set
+-- in its gear panel. nil: the places of all buffs (Show in).
+function Reminder:OwnWhere(key)
+    local all=self:Settings().buffWhere
+    local w=type(all)=="table" and key and all[key]
+    return type(w)=="table" and w or nil
+end
+function Reminder:HereFor(key,selfHere)
+    local w=self:OwnWhere(key)
+    if w then return w[self:Place()]==true end
+    return selfHere
+end
 function Reminder:GroupUnits()
     if type(GetNumGroupMembers)~="function" then return {} end
     local okCount,count=pcall(GetNumGroupMembers)
@@ -731,6 +814,50 @@ function Reminder:GroupUnits()
     end
     return units
 end
+-- Group buffs: only players you could buff right now count (in range of
+-- the buff, online, alive). Your own spell's range when the game says;
+-- else the party range check (about 40 yards).
+local function bool(fn,...) if type(fn)~="function" then return nil end local ok,v,w=pcall(fn,...); if ok and safe(v) then return v,(safe(w) and w or nil) end end
+function Reminder:Buffable(unit,spell)
+    if bool(UnitIsUnit,unit,"player") then return true end
+    if bool(UnitIsConnected,unit)==false then return false end
+    if bool(UnitIsDeadOrGhost,unit) then return false end
+    if spell and C_Spell and C_Spell.IsSpellInRange then
+        local r=bool(C_Spell.IsSpellInRange,spell,unit)
+        if r==true or r==1 then return true elseif r==false or r==0 then return false end
+    end
+    local inRange,checked=bool(UnitInRange,unit)
+    if checked then return inRange and true or false end
+    -- No range check (another zone, too far to see): not buffable now.
+    return bool(UnitIsVisible,unit) and true or false
+end
+-- Range changes send no event: while group notices can show, a look every
+-- 2 seconds; the notice only changes when someone came into or left range.
+local rangeWatch=CreateFrame("Frame"); rangeWatch:Hide()
+rangeWatch:SetScript("OnUpdate",function(f,dt)
+    f.t=(f.t or 0)+dt; if f.t<2 then return end; f.t=0
+    if not FT.dbReady or InCombatLockdown() then return end
+    local R=Reminder; local spells=R.groupSpells
+    if not spells or #spells==0 then return end
+    local parts={}
+    for _,unit in ipairs(R:GroupUnits()) do
+        for _,spell in ipairs(spells) do parts[#parts+1]=R:Buffable(unit,spell) and "1" or "0" end
+    end
+    local sig=table.concat(parts)
+    if sig~=R.rangeSig then R.rangeSig=sig; R:Refresh(R.learnedCache) end
+end)
+Reminder.rangeWatch=rangeWatch
+-- The name of a font file ("Arial Narrow"), from the font list, else its file name.
+local function fontName(path)
+    if type(path)~="string" then return "Arial Narrow" end
+    local fonts=FT.modules.FontManager
+    local want=path:lower():gsub("/","\\")
+    for _,f in ipairs(fonts and fonts.Catalogue and fonts:Catalogue() or {}) do
+        if type(f.path)=="string" and f.path:lower():gsub("/","\\")==want then return f.label end
+    end
+    return (path:match("([^\\/]+)%.%w+$") or path)
+end
+local function defaultFontName() return fontName(FT.bodyFont) end
 local selfRowText,groupRowText -- set with ListRows below
 function Reminder:ApplyPosition()
     if not self.badge then return end
@@ -865,9 +992,33 @@ function Reminder:PoisonsKnown(learned)
     end
     return false
 end
+-- Everyone else: sharpening stones, weightstones and oils (1.15). Only
+-- while one is in your bags, so nobody is told to use what they don't have.
+local STONE_ICON="Interface\\Icons\\INV_Stone_SharpeningStone_01"
+local function stoneName(name)
+    if type(name)~="string" then return false end
+    return name:match("Sharpening Stone$")~=nil or name:match("Weightstone$")~=nil or name:match("Wizard Oil$")~=nil
+        or name:match("Mana Oil$")~=nil or name=="Shadow Oil" or name=="Frost Oil"
+end
+-- A stone or oil in your bags (its icon), or nil. Read again on bag changes.
+function Reminder:BagStoneIcon()
+    if self.bagStone~=nil then return self.bagStone or nil end
+    self.bagStone=false
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    for bag=0,4 do
+        local okN,n=pcall(C_Container.GetContainerNumSlots,bag)
+        for slot=1,(okN and safe(n) and type(n)=="number" and n or 0) do
+            local ok,info=pcall(C_Container.GetContainerItemInfo,bag,slot)
+            local name=ok and type(info)=="table" and safe(info.itemName) and info.itemName
+            if name and stoneName(name) then self.bagStone=safe(info.iconFileID) and info.iconFileID or STONE_ICON; return self.bagStone end
+        end
+    end
+    return nil
+end
 function Reminder:WeaponKind()
     local class=self:Class()
-    return class=="Shaman" and "enchant" or class=="Rogue" and "poison" or nil
+    if class=="" then return nil end
+    return class=="Shaman" and "enchant" or class=="Rogue" and "poison" or "stone"
 end
 -- What is watched for a hand: a name for the label and an icon. nil = off.
 function Reminder:WeaponWatch(slot,learned)
@@ -880,6 +1031,9 @@ function Reminder:WeaponWatch(slot,learned)
         if name and learned[name] then return name,learned[name].icon end
     elseif kind=="poison" then
         if s[slot.."Poison"]==true and self:PoisonsKnown(learned) then return "Poison",FT.BuffRanks:WeaponIcon(slot) or POISON_ICON end
+    elseif kind=="stone" then
+        local icon=s[slot.."Stone"]==true and self:BagStoneIcon()
+        if icon then return "Stone or oil",FT.BuffRanks:WeaponIcon(slot) or icon end
     end
 end
 function Reminder:WeaponMissing(slot)
@@ -1034,7 +1188,7 @@ end
 -- Does this buff (or "weapon:main"/"weapon:off") also remind in a fight?
 -- You can't eat in a fight, so food never does.
 function Reminder:CombatFor(key)
-    if key=="food" or key=="camp" or key=="reagents" or key=="talents" or key=="attractor" then return false end
+    if key=="food" or key=="campBag" or key=="campTent" or key=="reagents" or key=="talents" or key=="attractor" then return false end
     local s=self:Settings()
     return s.combatAll==true or s.combat[key]==true
 end
@@ -1073,7 +1227,25 @@ end
 function Reminder:EntryMissing(entry,fighting)
     local has=self:HasAura(entry.name); local family=self:FamilyPresent(entry.group)
     if has==false and family==false then self.seen[entry.name]=0; return true end
-    if has==true or family==true then self:Remember(entry.name,has==true); return false end
+    if has==true then self:Remember(entry.name,true); return false end
+    if family==true then
+        -- 1.15: another of its kind is on you (Kings instead of Might): keep
+        -- that one's time and instance, so a fight doesn't call it missing
+        -- when Might's own length would have run out.
+        for _,c in ipairs(choices[self:Class()] or {}) do
+            if c[3]==entry.group and c[1]~=entry.name then
+                local name=c[1]
+                local on=self:HasAura(name)
+                if on~=true and entry.group=="blessing" then name="Greater "..c[1]; on=self:HasAura(name) end
+                if on==true then
+                    self:Remember(name,true)
+                    self.seen[entry.name]=self.seen[name]; self.instances[entry.name]=self.instances[name]
+                    return false
+                end
+            end
+        end
+        self:Remember(entry.name,false); return false
+    end
     if not fighting then return false end
     -- The buff list is hidden in a fight, but asking for the one buff we saw
     -- (by its instance) still answers "gone" once it is clicked off or used up.
@@ -1092,7 +1264,47 @@ function Reminder:InstanceGone(name)
 end
 -- You cast something: if it is one of those buffs (or another of its kind,
 -- like a different blessing), it is up again from now.
+-- 1.15: the group notice stays up through a fight (Lars), as it was when
+-- the fight began. Buffing someone in the fight takes them off it.
+function Reminder:GroupInFight()
+    local s=self:Settings()
+    return s.groupEnabled==true and s.groupFight~=false and type(self.groupFrozen)=="table" and #self.groupFrozen>0
+end
+local function groupWho(e)
+    local names=e.names or {}
+    if #names==e.count and e.count<=2 then return table.concat(names,", ") end
+    if #names>0 then return names[1]..", "..(names[2] and (names[2].." ") or "").."+"..(e.count-math.min(2,#names)) end
+    return e.count.." member"..(e.count==1 and "" or "s")
+end
+function Reminder:GroupCast(name)
+    if not self:Fighting() or type(self.groupFrozen)~="table" then return end
+    local group
+    for _,entry in ipairs(choices[self:Class()] or {}) do
+        if entry[1]==name or ("Greater "..entry[1])==name then group=entry[3] end
+    end
+    if not group then return end
+    local okT,target=pcall(UnitName,"target")
+    local gone=okT and safe(target) and type(target)=="string" and target or nil
+    local greater=name:find("^Greater ") or name:find("^Prayer of ") or name:find("^Gift of ") or name:find("Brilliance")
+    local changed=false
+    for _,e in ipairs(self.groupFrozen) do
+        local fam=e.family
+        local same=({wild="Wild buff",blessing="Blessing",salvation="Salvation",intellect="Intellect",fortitude="Fortitude",spirit="Spirit"})[group]==fam
+        if same and e.count>0 then
+            if greater then e.count=0; e.names={}; changed=true
+            elseif gone then
+                for i,n in ipairs(e.names or {}) do if n==gone then table.remove(e.names,i); e.count=e.count-1; changed=true; break end end
+            end
+            e.name=e.family.." missing: "..groupWho(e)
+        end
+    end
+    if changed then FT:Coalesce("reminderCombat",function() self:Refresh(self.learnedCache) end,.1) end
+end
 function Reminder:NoteCast(spellID)
+    do
+        local ok,name=pcall(C_Spell and C_Spell.GetSpellName or function() end,spellID)
+        if ok and safe(name) and type(name)=="string" then self:GroupCast(name) end
+    end
     if not self:CombatAny() or not C_Spell or not C_Spell.GetSpellName then return end
     local ok,name=pcall(C_Spell.GetSpellName,spellID)
     if not ok or not safe(name) or type(name)~="string" then return end
@@ -1277,9 +1489,9 @@ function Reminder:Refresh(cachedSpells)
     local s=self:Settings()
     -- In a fight only buffs with "Also remind in combat" are looked at.
     local fighting=self:Fighting()
-    if self:Suppressed(fighting and self:CombatAny()) then
+    if self:Suppressed(fighting and (self:CombatAny() or self:GroupInFight())) then
         self.wasSuppressed=true
-        self.missing={}
+        self.missing={}; self.firstMissing={}
         if self.badge then self.badge:Hide();self.groupBadge:Hide() end
         self:HideCustom()
         -- Notices pause on flights, while dead or in combat, but the settings
@@ -1298,13 +1510,15 @@ function Reminder:Refresh(cachedSpells)
     local currentSpec=self:CurrentSpec()
     self.missing={}
     self.groupMissing={}
+    local watchSpells
     local styleKeys={}
     local selfHere=self:ShowsHere("selfWhere")
     local waiting=false
+    if not s.enabled then self.groupSpells=nil; self.rangeWatch:Hide() end
     if s.enabled then
-        for _,entry in ipairs(selfHere and self:Available(learned) or {}) do
+        for _,entry in ipairs(self:Available(learned)) do
             local also=self:CombatFor(entry.name)
-            if (also or not fighting) and self:Enabled(entry,currentSpec,learned) then
+            if self:HereFor(entry.name,selfHere) and (also or not fighting) and self:Enabled(entry,currentSpec,learned) then
                 local missing
                 if entry.group=="stance" then missing=self:StanceStatus()==false
                 elseif also then missing=self:EntryMissing(entry,fighting)
@@ -1313,15 +1527,19 @@ function Reminder:Refresh(cachedSpells)
                 if missing then self.missing[#self.missing+1]=entry; styleKeys[entry]=entry.name end
             end
         end
-        if not fighting and s.groupEnabled and self:ShowsHere("groupWhere") then
+        if fighting and self:GroupInFight() then
+            for _,e in ipairs(self.groupFrozen) do if e.count>0 then self.groupMissing[#self.groupMissing+1]=e end end
+        elseif not fighting and s.groupEnabled and self:ShowsHere("groupWhere") then
             local units=self:GroupUnits()
+            local spells={}
             if #units>0 then
                 for _,entry in ipairs(self:Available(learned)) do
                     local group=entry.group
                     if self:Enabled(entry,currentSpec,learned) and (group=="wild" or group=="blessing" or group=="salvation" or group=="intellect" or group=="fortitude" or group=="spirit") then
                         local missing,names=0,{}
+                        spells[#spells+1]=entry.name
                         for _,unit in ipairs(units) do
-                            if self:HasAura(entry.name,unit)==false and self:FamilyPresent(group,unit)==false then
+                            if self:Buffable(unit,entry.name) and self:HasAura(entry.name,unit)==false and self:FamilyPresent(group,unit)==false then
                                 missing=missing+1
                                 local okN,n=pcall(UnitName,unit)
                                 if okN and safe(n) and type(n)=="string" then names[#names+1]=n end
@@ -1334,13 +1552,24 @@ function Reminder:Refresh(cachedSpells)
                             if #names==missing and missing<=2 then who=table.concat(names,", ")
                             elseif #names>0 then who=names[1]..", "..(names[2] and (names[2].." ") or "").."+"..(missing-math.min(2,#names))
                             else who=missing.." member"..(missing==1 and "" or "s") end
-                            self.groupMissing[#self.groupMissing+1]={name=family.." missing — "..who,family=family,names=names,count=missing,spell=entry.spell}
+                            self.groupMissing[#self.groupMissing+1]={name=family.." missing: "..who,family=family,names=names,count=missing,spell=entry.spell,spellName=entry.name,group=group}
                         end
                     end
                 end
             end
+            if #spells>0 then watchSpells=spells end
         end
-        if selfHere and not fighting and (self:FoodWanted() or s.foodStat) then
+        -- Kept for the next fight (the game hides your group's buffs then).
+        if not fighting then
+            self.groupFrozen={}
+            for _,e in ipairs(self.groupMissing) do
+                local names={}; for i,n in ipairs(e.names or {}) do names[i]=n end
+                self.groupFrozen[#self.groupFrozen+1]={family=e.family,names=names,count=e.count,spell=e.spell,name=e.name,spellName=e.spellName}
+            end
+        end
+        self.groupSpells=watchSpells
+        if watchSpells then if not self.rangeWatch:IsShown() then self.rangeSig=nil; self.rangeWatch:Show() end else self.rangeWatch:Hide() end
+        if self:HereFor("food",selfHere) and not fighting and (self:FoodWanted() or s.foodStat) then
             local _,icon=self:FoodInfo()
             local kinds=self:FoodKinds()
             local xp,stat=self:FoodBuffs()
@@ -1354,7 +1583,7 @@ function Reminder:Refresh(cachedSpells)
             end
         end
         -- Talent points you have not spent yet.
-        if selfHere and not fighting and s.talents then
+        if self:HereFor("talents",selfHere) and not fighting and s.talents then
             local points=self:UnspentTalentPoints()
             if points then
                 local message=points==true and "Talent points to spend" or points==1 and "1 talent point to spend" or (points.." talent points to spend")
@@ -1363,9 +1592,10 @@ function Reminder:Refresh(cachedSpells)
             end
         end
         -- Elemental Attractor: in a dungeon, in your bags, its buff missing.
-        if selfHere and not fighting and s.attractor then
-            local inside,kind=IsInInstance()
-            if inside and kind=="party" then
+        if self:HereFor("attractor",selfHere) and not fighting and s.attractor then
+            local okI,inside,kind=false
+            if IsInInstance then okI,inside,kind=pcall(IsInInstance) end
+            if okI and safe(inside) and inside and safe(kind) and kind=="party" then
                 local count=(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(ATTRACTOR_ITEM)) or (GetItemCount and GetItemCount(ATTRACTOR_ITEM)) or 0
                 if safe(count) and count>0 and myAuraByName(ATTRACTOR_BUFF,"Magical Awareness")==false then
                     local icon=(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ATTRACTOR_ITEM)) or "Interface\\Icons\\INV_Misc_Gem_Variety_02"
@@ -1374,14 +1604,18 @@ function Reminder:Refresh(cachedSpells)
                 end
             end
         end
-        if (selfHere or self.previewSelf) and not fighting and s.camp then
+        local campHere=self:HereFor("campBag",selfHere) or self:HereFor("campTent",selfHere)
+        if (campHere or self.previewSelf) and not fighting and s.camp then
             local camp,later
-            if selfHere then camp,later=self:CampNotices() else camp={} end
-            for _,n in ipairs(camp) do self.missing[#self.missing+1]=n; styleKeys[n]="camp" end
+            if campHere then camp,later=self:CampNotices() else camp={} end
+            for _,n in ipairs(camp) do
+                local key=n.styleKey or "campBag"
+                if self:HereFor(key,selfHere) or self.previewSelf then self.missing[#self.missing+1]=n; styleKeys[n]=key end
+            end
             -- Preview: a sample camp notice too, so you can see it.
             if #camp==0 and self.previewSelf then
-                local sample={name="Cozy Sleeping Bag",message="Use your sleeping bag (+3% XP) — preview",spell={icon="Interface\\Icons\\INV_Misc_Bag_08"}}
-                self.missing[#self.missing+1]=sample; styleKeys[sample]="camp"
+                local sample={name="Cozy Sleeping Bag",message="Use your sleeping bag (+3% XP) (preview)",spell={icon="Interface\\Icons\\INV_Misc_Bag_08"},min="5 min"}
+                self.missing[#self.missing+1]=sample; styleKeys[sample]="campBag"
             end
             -- Look again when the item is ready or the bag's buff is about to run out.
             if later and later<4000 then
@@ -1397,22 +1631,23 @@ function Reminder:Refresh(cachedSpells)
             local low=FT.Reagents:Notices(learned)
             for _,n in ipairs(low) do self.missing[#self.missing+1]=n; styleKeys[n]="reagents" end
             if #low==0 and self.previewSelf then
-                local sample={name="Holy Candle",message="Low on Holy Candle (3) — preview",spell={icon="Interface\\Icons\\INV_Misc_Candle_01"}}
+                local sample={name="Holy Candle",message="Low on Holy Candle (3) (preview)",spell={icon="Interface\\Icons\\INV_Misc_Candle_01"}}
                 self.missing[#self.missing+1]=sample; styleKeys[sample]="reagents"
             end
         end
         local weaponKind=self:WeaponKind()
-        if weaponKind and selfHere then
-            local word=weaponKind=="poison" and "Poison" or "Weapon buff"
+        if weaponKind then
+            local word=weaponKind=="poison" and "Poison" or weaponKind=="stone" and "Stone or oil" or "Weapon buff"
             for _,slot in ipairs({"main","off"}) do
                 local name,icon=self:WeaponWatch(slot,learned)
-                local ready=weaponKind=="poison" or not s.powerReady or self:EnoughPower(learned[name])
+                if not self:HereFor("weapon:"..slot,selfHere) then name=nil end
+                local ready=weaponKind~="enchant" or not s.powerReady or self:EnoughPower(learned[name])
                 if name and not ready and self:WeaponMissing(slot) then waiting=true end
                 if name and ready and (not fighting or self:CombatFor("weapon:"..slot)) and self:WeaponMissing(slot) then
                     local hand=slot=="main" and "main hand" or "off hand"
                     -- The weapon's own icon in the text, so you see which one.
                     local okW,tex=pcall(GetInventoryItemTexture,"player",slot=="main" and 16 or 17)
-                    local weapon={name=word.." ("..hand..")",message=word.." missing ("..hand..")",spell=weaponKind=="poison" and {icon=icon} or learned[name],gear=okW and safe(tex) and tex or nil}
+                    local weapon={name=word.." ("..hand..")",message=word.." missing ("..hand..")",spell=weaponKind~="enchant" and {icon=icon} or learned[name],gear=okW and safe(tex) and tex or nil}
                     self.missing[#self.missing+1]=weapon; styleKeys[weapon]="weapon:"..slot
                 end
             end
@@ -1421,6 +1656,12 @@ function Reminder:Refresh(cachedSpells)
         if not fighting then FT.BuffRanks:ObserveWeapons() end
     end
     self:WatchPower(waiting)
+    -- 1.15: a buff has to be missing on two looks 0.7 s apart before its
+    -- notice shows. Around a fight (and in dungeons) the game can hand out
+    -- an empty buff list for a moment, which flashed "missing" notices.
+    local seenNow={}
+    self:Settle(self.missing,seenNow,styleKeys); self:Settle(self.groupMissing,seenNow)
+    for key in pairs(self.firstMissing) do if not seenNow[key] then self.firstMissing[key]=nil end end
     -- Buffs with their own look leave the shared notice and get their own.
     local custom={}
     if next(s.styles) then
@@ -1451,7 +1692,7 @@ function Reminder:Refresh(cachedSpells)
             self.badge.icon:SetTexture(edited.spell.icon or 134400)
             self.badge.text:SetText(edited.message or edited.name.." missing")
         elseif sampleName then
-            self.badge.icon:SetTexture(sampleIcon or 134400);self.badge.text:SetText(sampleName.." missing — preview")
+            self.badge.icon:SetTexture(sampleIcon or 134400);self.badge.text:SetText(sampleName.." missing (preview)")
         elseif #self.missing>0 then
             if s.noticeLayout=="list" then self.cycle=1 end
             self.cycle=math.max(1,math.min(self.cycle,#self.missing))
@@ -1460,7 +1701,7 @@ function Reminder:Refresh(cachedSpells)
             gearIcon(self.badge,self.badge.icon,self.badge.text,entry.gear)
             self.badge.text:SetText((entry.message or entry.name.." missing")..((#self.missing>1 and s.noticeLayout~="list") and "  +"..(#self.missing-1) or ""))
             listed=self.missing
-        elseif movingSelf or self.previewSelf then self.badge.icon:SetTexture("Interface\\Icons\\Spell_Holy_WordFortitude");self.badge.text:SetText(next(s.styles) and "Shared notice (buffs without their own look) — preview" or "Self buff missing — preview")
+        elseif movingSelf or self.previewSelf then self.badge.icon:SetTexture("Interface\\Icons\\Spell_Holy_WordFortitude");self.badge.text:SetText(next(s.styles) and "Shared notice (buffs without their own look) (preview)" or "Self buff missing (preview)")
         end
         self:ListRows(self.badge,s.noticeLayout=="list" and listed or nil,selfRowText,s.textColor)
         self.groupBadge:SetShown(self:NoticeVisible("group",self.groupMissing) or (not fighting and (self.previewGroup or movingGroup)))
@@ -1473,8 +1714,9 @@ function Reminder:Refresh(cachedSpells)
             self.groupBadge.text:SetText(entry.name)
         elseif self.previewGroup or movingGroup then
             self.groupBadge.icon:SetTexture("Interface\\Icons\\Spell_Holy_PrayerOfFortitude")
-            self.groupBadge.text:SetText("Group buff missing — preview")
+            self.groupBadge.text:SetText("Group buff missing (preview)")
         end
+        self:FitBadge(self.badge); self:FitBadge(self.groupBadge)
         self:ApplyPosition()
         -- After the shared notices: own notices without a place of their own line up under them.
         self:ShowCustom(custom,fighting)
@@ -1520,6 +1762,26 @@ function Reminder:ListRows(badge,entries,textOf,color)
         badge.icon:ClearAllPoints(); badge.icon:SetPoint("TOPLEFT",8,-7)
     end
 end
+-- The shared notices grow wider for long text (a sleeping bag's "Well-Rested
+-- ends in 3 min"), so no line is cut off; never narrower than before.
+local BADGE_W,BADGE_MAX=285,520
+local function textWidth(fs)
+    if not (fs and fs:IsShown() and fs:GetText() and fs:GetText()~="") then return 0 end
+    local w=fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return type(w)=="number" and w or 0
+end
+function Reminder:FitBadge(badge)
+    if not badge then return end
+    -- A weapon's icon beside the buff's own takes room too.
+    local function extra(holder) return (holder.gear and holder.gear:IsShown()) and (holder.gear:GetWidth() or 20)+4 or 0 end
+    local widest=textWidth(badge.text)+extra(badge)
+    for _,row in pairs(badge.listRows or {}) do if row.text:IsShown() then widest=math.max(widest,textWidth(row.text)+extra(row)) end end
+    -- icon at 8, 20 wide, text 8 after it, 12 at the end
+    local width=math.max(BADGE_W,math.min(BADGE_MAX,math.ceil(8+20+8+widest+12)))
+    if badge.fitWidth~=width then badge.fitWidth=width; badge:SetWidth(width) end
+    badge.text:SetWidth(width-46-extra(badge))
+    for _,row in pairs(badge.listRows or {}) do row.text:SetWidth(width-46-extra(row)) end
+end
 -- While moving, the same outline box the other elements get, drawn just
 -- behind each notice (self buffs and group buffs).
 function Reminder:MoverBoxes()
@@ -1537,6 +1799,33 @@ function Reminder:MoverBoxes()
             box:SetFrameStrata(badge:GetFrameStrata()); box:SetFrameLevel(math.max(0,badge:GetFrameLevel()-1))
             box:SetShown(self.moving and badge:IsShown())
         end
+    end
+end
+Reminder.firstMissing={}
+function Reminder:Settle(list,seen,keys)
+    if type(list)~="table" then return end
+    local t=GetTime and GetTime() or 0
+    local keep,wait={},false
+    for _,entry in ipairs(list) do
+        -- A steady name for the notice: its text can change by itself (the
+        -- sleeping bag's minutes left, food's time) and that restarted the
+        -- wait each time, so the notice blinked away (Lars: inconsistent).
+        local text=type(entry)=="table" and (entry.message or entry.name)
+        local key=type(entry)=="table" and ((keys and keys[entry]) or entry.family or entry.name or entry.message)
+        local sample=(type(text)=="string" and text:find("%(preview%)")) or (type(entry)=="table" and entry.sample)
+        if not key or sample or self.moving then keep[#keep+1]=entry
+        else
+            seen[key]=true
+            local first=self.firstMissing[key]
+            if not first then first=t; self.firstMissing[key]=t end
+            if t-first>=.7 then keep[#keep+1]=entry else wait=true end
+        end
+    end
+    for i=#list,1,-1 do list[i]=nil end
+    for i,entry in ipairs(keep) do list[i]=entry end
+    if wait and not self.settleQueued then
+        self.settleQueued=true
+        C_Timer.After(.75,function() self.settleQueued=nil; if FT.dbReady then self:Refresh(self.learnedCache) end end)
     end
 end
 local refresh=Reminder.Refresh
@@ -1636,12 +1925,14 @@ function Reminder:StyleInfo(key)
         if not kind then return nil end
         local hand=slot=="main" and "main hand" or "off hand"
         if kind=="poison" then return "Poison ("..hand..")",POISON_ICON end
+        if kind=="stone" then return "Stone or oil ("..hand..")",self:BagStoneIcon() or STONE_ICON end
         local name=self:Settings()[slot.."Enchant"]
         if not name or name=="" then for _,candidate in ipairs(enchants) do if learned[candidate] then name=candidate; break end end end
         return "Weapon buff ("..hand..")",name and learned[name] and learned[name].icon or "Interface\\Icons\\Spell_Nature_RockBiter"
     end
     if key=="food" then local _,icon=self:FoodInfo(); return "Food buff",icon end
-    if key=="camp" then return "Camp items","Interface\\Icons\\INV_Misc_Bag_08" end
+    if key=="campBag" then return "Sleeping bag","Interface\\Icons\\INV_Misc_Bag_08" end
+    if key=="campTent" then return "Tent","Interface\\Icons\\INV_Misc_Bag_08" end
     if key=="reagents" then return "Reagents","Interface\\Icons\\INV_Misc_Candle_01" end
     if key=="talents" then return "Talent points","Interface\\Icons\\INV_Misc_Book_09" end
     if key=="attractor" then return "Elemental Attractor",(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ATTRACTOR_ITEM)) or "Interface\\Icons\\INV_Misc_Gem_Variety_02" end
@@ -1813,7 +2104,8 @@ function Reminder:ShowCustom(custom,fighting)
         if st then
             local notice=self:CustomNotice(key)
             local message,icon
-            if entry then message=st.text or entry.message or (entry.name.." missing"); icon=entry.spell and entry.spell.icon
+            if entry then
+                message=st.text and st.text:gsub("{min}",entry.min or "") or entry.message or (entry.name.." missing"); icon=entry.spell and entry.spell.icon
             else local name,sample=self:StyleInfo(key); message=st.text or ((name or key).." missing"); icon=sample end
             notice.message=message
             notice.icon:SetTexture(icon or 134400)
@@ -1875,7 +2167,7 @@ function Reminder:OpenStyle(key,title)
     if not self.stylePanel then
         local frame=self.frame
         local panel=CreateFrame("Frame",nil,frame); self.stylePanel=panel
-        panel:SetSize(300,546); panel:SetFrameStrata("FULLSCREEN"); panel:SetFrameLevel(frame:GetFrameLevel()+20); panel:SetClampedToScreen(true)
+        panel:SetSize(300,584); panel:SetFrameStrata("FULLSCREEN"); panel:SetFrameLevel(frame:GetFrameLevel()+20); panel:SetClampedToScreen(true)
         FT:MakeDraggable(panel,frame); FT:Panel(panel); panel:Hide()
         FT:AddClose(panel,nil,8)
         panel.title=FT:Label(panel,"",16,true); panel.title:SetPoint("TOPLEFT",16,-14); panel.title:SetWidth(236); panel.title:SetJustifyH("LEFT"); panel.title:SetTextColor(1,.82,0)
@@ -1953,7 +2245,7 @@ function Reminder:OpenStyle(key,title)
         -- Your own words, and a font (any font from Fonts, or the usual one).
         panel.textBox=CreateFrame("EditBox",nil,panel,"InputBoxTemplate"); panel.textBox:SetSize(260,26); panel.textBox:SetPoint("TOPLEFT",22,-322)
         panel.textBox:SetAutoFocus(false); panel.textBox:SetMaxLetters(80); panel.textBox:SetFont(FT.bodyFont,13,"")
-        panel.textHint=FT:Label(panel,"",12); panel.textHint:SetPoint("LEFT",panel.textBox,"LEFT",4,0); panel.textHint:SetTextColor(.5,.45,.38)
+        panel.textHint=FT:Label(panel,"",12); panel.textHint:SetPoint("LEFT",panel.textBox,"LEFT",4,0); panel.textHint:SetPoint("RIGHT",panel.textBox,"RIGHT",-4,0); panel.textHint:SetJustifyH("LEFT"); panel.textHint:SetWordWrap(false); panel.textHint:SetTextColor(.5,.45,.38)
         local function saveText(box)
             local st=current(); if not st then return end
             local v=(box:GetText() or ""):match("^%s*(.-)%s*$")
@@ -1964,9 +2256,9 @@ function Reminder:OpenStyle(key,title)
         panel.textBox:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
         panel.textBox:SetScript("OnTextChanged",function(box) panel.textHint:SetShown(box:GetText()=="" and not box:HasFocus()) end)
         panel.textBox:HookScript("OnEditFocusGained",function() panel.textHint:Hide() end)
-        FT:Tooltip(panel.textBox,"Text","Your own words for this notice, for example \"Poison MH!\". Empty: the usual text. Enter saves.")
+        FT:Tooltip(panel.textBox,"Text","Your own words for this notice, for example \"Poison MH!\". Empty: the notice's own text (like \"Poison missing\"). In the sleeping bag's text, {min} becomes the minutes left. Enter saves.")
         panel.font=FT:Dropdown(panel,268,function()
-            local list={{value="",label="Font: Usual",icon=icon}}
+            local list={{value="",label="Font: "..defaultFontName().." (ForeverTools font)",icon=icon,path=FT.bodyFont}}
             local fonts=FT.modules.FontManager
             for _,f in ipairs(fonts and fonts.Catalogue and fonts:Catalogue() or {}) do
                 if not fonts.ValidFont or fonts:ValidFont(f.value=="expressway" and fonts:Resolve({font="expressway"}) or f.path) then list[#list+1]={value=f.value,label="Font: "..f.label,icon=icon,path=f.value=="expressway" and fonts:Resolve({font="expressway"}) or f.path} end
@@ -1975,7 +2267,7 @@ function Reminder:OpenStyle(key,title)
         end,function(value) change(function(st) st.font=value~="" and value or nil; checkedStyles[st]=nil end) end,"fonts")
         panel.font:SetPoint("TOPLEFT",16,-356); panel.font.menuWidth=268
         if panel.font.label.SetWordWrap then panel.font.label:SetWordWrap(false) end
-        FT:Tooltip(panel.font,"Font","The font of this notice's text. Usual: the ForeverTools font.")
+        FT:Tooltip(panel.font,"Font","The font of this notice's text. Not picked: the ForeverTools font ("..defaultFontName()..").")
         panel.border=FT:QuietButton(panel,"",130,30); panel.border:SetPoint("TOPLEFT",16,-392)
         panel.border:SetScript("OnClick",function() change(function(st) st.border=not st.border end) end)
         FT:Tooltip(panel.border,"Icon border","A thin rounded border around the icon.")
@@ -1998,7 +2290,31 @@ function Reminder:OpenStyle(key,title)
             self:RefreshStyle(); self:Refresh(self.learnedCache)
         end)
         FT:Tooltip(panel.combat,"Also remind in combat","Also show this buff's notice in a fight, for buffs you cast in combat like Battle Shout.")
-        panel.note=FT:Label(panel,"",11); panel.note:SetPoint("TOPLEFT",16,-506); panel.note:SetWidth(268); panel.note:SetJustifyH("LEFT"); panel.note:SetTextColor(.66,.59,.48)
+        -- Not part of the look either: where this notice shows.
+        panel.where=FT:QuietButton(panel,"",268,30,"INV_Misc_Map_01"); panel.where:SetPoint("TOPLEFT",16,-504)
+        if panel.where.label.SetWordWrap then panel.where.label:SetWordWrap(false) end
+        FT:MakeMultiChoice(panel.where,function()
+            local list={{"same","Same as all buffs","Use the places under Show in on the Your buffs page."}}
+            for _,p in ipairs(self.places) do list[#list+1]={p[1],p[2],p[3]} end
+            return list
+        end,function(value)
+            local own=self:OwnWhere(self.styleKey)
+            if value=="same" then return own==nil end
+            if own then return own[value]==true end
+            return self:Settings().selfWhere[value]==true
+        end,function(value)
+            local key=self.styleKey; if not key then return end
+            local s=self:Settings(); s.buffWhere=type(s.buffWhere)=="table" and s.buffWhere or {}
+            if value=="same" then s.buffWhere[key]=nil
+            else
+                local own=s.buffWhere[key]
+                if not own then own={}; for k,v in pairs(s.selfWhere) do own[k]=v end; s.buffWhere[key]=own end
+                own[value]=not own[value]
+            end
+            self:RefreshStyle(); self:Refresh(self.learnedCache)
+        end)
+        FT:Tooltip(panel.where,"Show in","Where this notice shows. Same as all buffs: the places under Show in. Pick places to give this one its own (Righteous Fury only in dungeons, say).")
+        panel.note=FT:Label(panel,"",11); panel.note:SetPoint("TOPLEFT",16,-544); panel.note:SetWidth(268); panel.note:SetJustifyH("LEFT"); panel.note:SetTextColor(.66,.59,.48)
         panel.styled={panel.sizeText,panel.size,panel.alphaText,panel.alpha,panel.color,panel.outline,panel.textBox,panel.font,panel.border,panel.borderColor,panel.pulse,panel.reset}
         panel:HookScript("OnHide",function() if self.styleKey then self.styleKey=nil; self:Refresh(self.learnedCache) end end)
         frame:HookScript("OnHide",function() panel:Hide() end)
@@ -2028,8 +2344,15 @@ function Reminder:RefreshStyle()
     local also=all or self:Settings().combat[self.styleKey]==true
     panel.combat.label:SetText(all and "Remind in combat: On (all buffs)" or ("Also remind in combat: "..(also and "On" or "Off"))); FT:SetSelected(panel.combat,also)
     panel.combat:SetAlpha(all and .5 or 1)
+    local own=self:OwnWhere(self.styleKey)
+    local names={}
+    if own then for _,p in ipairs(self.places) do if own[p[1]] then names[#names+1]=p[2] end end end
+    panel.where.label:SetText("Show in: "..(not own and "Same as all buffs" or #names==0 and "Nowhere" or table.concat(names,", ")))
+    FT:SetSelected(panel.where,own~=nil)
+    -- Reagents only ever show in cities and inns.
+    panel.where:SetShown(self.styleKey~="reagents")
     -- You can't eat in a fight.
-    panel.combat:SetShown(self.styleKey~="food" and self.styleKey~="camp" and self.styleKey~="reagents" and self.styleKey~="talents")
+    panel.combat:SetShown(self.styleKey~="food" and self.styleKey~="campBag" and self.styleKey~="campTent" and self.styleKey~="reagents" and self.styleKey~="talents")
     -- Everything below belongs to a look of its own.
     for _,control in ipairs(panel.styled) do
         control:SetAlpha(st and 1 or .4)
@@ -2043,10 +2366,10 @@ function Reminder:RefreshStyle()
     panel.color.swatch:SetVertexColor(color[1],color[2],color[3]); panel.borderColor.swatch:SetVertexColor(border[1],border[2],border[3])
     panel.outline.value=st and st.outline or ""; panel.outline.label:SetText("Text outline: "..outlineNames[st and st.outline or ""])
     if not panel.textBox:HasFocus() then panel.textBox:SetText(st and st.text or "") end
-    panel.textHint:SetText(st and "Your own text (empty: the usual)" or "Pick a look to set your own text")
+    panel.textHint:SetText(st and "Type your own text here" or "Pick a look first")
     panel.textHint:SetShown(panel.textBox:GetText()=="" and not panel.textBox:HasFocus())
     panel.textBox:EnableMouse(st~=nil)
-    local fontLabel="Usual"
+    local fontLabel=defaultFontName()
     if st and st.font then
         fontLabel=st.font
         local fonts=FT.modules.FontManager
@@ -2085,6 +2408,7 @@ function Reminder:RefreshMenu(learned)
     local s=self:Settings();learned=learned or self:Learned()
     self.toggle.label:SetText("Self reminders: "..(s.enabled and "On" or "Off"));FT:SetSelected(self.toggle,s.enabled)
     self.groupToggle.label:SetText("Group reminders: "..(s.groupEnabled and "On" or "Off"));FT:SetSelected(self.groupToggle,s.groupEnabled)
+    if self.groupFightToggle then self.groupFightToggle.label:SetText("Keep in fights: "..(s.groupFight~=false and "On" or "Off")); FT:SetSelected(self.groupFightToggle,s.groupFight~=false) end
     for field,row in pairs(self.whereRows) do
         local active=field=="selfWhere" and s.enabled or field=="groupWhere" and s.groupEnabled
         for key,button in pairs(row.buttons) do FT:SetSelected(button,s[field][key]); button:SetAlpha(active and 1 or .5) end
@@ -2137,6 +2461,11 @@ function Reminder:RefreshMenu(learned)
                 dropdown.value=on and "on" or ""; dropdown.label:SetText(hand..(not on and "Off" or ready and "Remind when no poison" or "On, once you can use poisons"))
                 dropdown.icon:SetTexture(POISON_ICON)
                 if on then watched=watched+1 end
+            elseif weaponKind=="stone" then
+                local on=s[slot.."Stone"]==true
+                dropdown.value=on and "on" or ""; dropdown.label:SetText(hand..(not on and "Off" or self:BagStoneIcon() and "Remind when no stone or oil" or "On, when you carry a stone or oil"))
+                dropdown.icon:SetTexture(self:BagStoneIcon() or STONE_ICON)
+                if on then watched=watched+1 end
             else
                 local name=s[slot.."Enchant"]
                 if slot=="main" and name==nil then for _,candidate in ipairs(enchants) do if learned[candidate] then name=candidate;break end end end
@@ -2155,8 +2484,10 @@ function Reminder:RefreshMenu(learned)
     self.foodToggle.icon:SetTexture(foodIcon)
     FT:SetSelected(self.foodToggle.gear,self:Style("food")~=nil)
     self.foodWhen.label:SetText(s.foodWhen=="always" and "Remind: Always" or "Remind: While leveling")
-    self.campToggle.label:SetText("Camp items: "..(s.camp and "On" or "Off")); FT:SetSelected(self.campToggle,s.camp)
-    FT:SetSelected(self.campToggle.gear,self:Style("camp")~=nil)
+    for _,b in ipairs({self.campToggle,self.tentToggle}) do
+        b.label:SetText(b.title..": "..(s[b.field] and "On" or "Off")); FT:SetSelected(b,s[b.field])
+        FT:SetSelected(b.gear,self:Style(b.key)~=nil)
+    end
     self.campRefresh.label:SetText("Bag refresh: "..(s.campRefresh==0 and "When it's gone" or (s.campRefresh.." min before")))
     self.campRefresh:SetAlpha(s.camp and 1 or .5)
     self.talentToggle.label:SetText("Talent points: "..(s.talents and "On" or "Off")); FT:SetSelected(self.talentToggle,s.talents)
@@ -2232,31 +2563,36 @@ function Reminder:RefreshMenu(learned)
         if #available==0 and not weapon then place(self.empty,X,y+4); y=y+30 end
         if weapon then
             headUsed=headUsed+1
-            local h=self.kindHeads[headUsed]; h.ftHeading.icon="INV_Sword_04"; h:SetText(weaponKind=="poison" and "Weapon poisons" or "Weapon buffs"); place(h,X,y); y=y+HEAD
+            local h=self.kindHeads[headUsed]; h.ftHeading.icon="INV_Sword_04"; h:SetText(weaponKind=="poison" and "Weapon poisons" or weaponKind=="stone" and "Weapon stones and oils" or "Weapon buffs"); place(h,X,y); y=y+HEAD
             place(self.mainDropdown,X,y);place(self.offDropdown,X,y+ROW)
             place(self.mainDropdown.gear,X+444,y);place(self.offDropdown.gear,X+444,y+ROW);y=y+2*ROW+GAP
         end
-        headUsed=headUsed+1
-        local fh=self.kindHeads[headUsed]; fh.ftHeading.icon="INV_Misc_Food_15"; fh:SetText("Food"); place(fh,X,y); y=y+HEAD
-        place(self.foodToggle,X,y); place(self.foodWhen,X+COL,y); y=y+ROW
-        place(self.foodStatToggle,X,y); y=y+ROW+GAP
-        headUsed=headUsed+1
-        local ch=self.kindHeads[headUsed]; ch.ftHeading.icon="INV_Misc_Bag_08"; ch:SetText("Leveling"); place(ch,X,y); y=y+HEAD
-        place(self.campToggle,X,y); place(self.campRefresh,X+COL,y); y=y+ROW
-        place(self.talentToggle,X,y); place(self.attractorToggle,X+COL,y); y=y+ROW+GAP
-        headUsed=headUsed+1
-        local rh=self.kindHeads[headUsed]; rh.ftHeading.icon="INV_Misc_Candle_01"; rh:SetText("Reagents"); place(rh,X,y); y=y+HEAD
-        place(self.reagentToggle,X,y); place(self.reagentAmounts,X+COL,y); y=y+ROW+GAP
         headUsed=headUsed+1
         local h=self.kindHeads[headUsed]; h.ftHeading.icon="INV_Misc_Map_01"; h:SetText("Show in"); place(h,X,y); y=y+HEAD
         self:PlaceWhere("selfWhere",X,y);y=y+ROW
         place(self.powerToggle,X,y);place(self.combatAllToggle,X+COL,y);y=y+34
         self.combatAllToggle:SetWidth(232)
+    elseif pane=="items" then
+        -- Food, camp items, talent points and reagents: their own page, so
+        -- Your buffs only holds buffs.
+        local headUsed=0
+        local function head(icon,text) headUsed=headUsed+1; local h=self.kindHeads[headUsed]; h.ftHeading.icon=icon; h:SetText(text); place(h,X,y); y=y+HEAD end
+        place(self.toggle,X,y); y=y+46
+        head("INV_Misc_Food_15","Food")
+        place(self.foodToggle,X,y); place(self.foodWhen,X+COL,y); y=y+ROW
+        place(self.foodStatToggle,X,y); y=y+ROW+GAP
+        head("INV_Misc_Bag_08","Leveling")
+        place(self.campToggle,X,y); place(self.campRefresh,X+COL,y); y=y+ROW
+        place(self.tentToggle,X,y); place(self.talentToggle,X+COL,y); y=y+ROW
+        place(self.attractorToggle,X,y); y=y+ROW+GAP
+        head("INV_Misc_Candle_01","Reagents")
+        place(self.reagentToggle,X,y); place(self.reagentAmounts,X+COL,y); y=y+ROW+GAP
     elseif pane=="group" then
         place(self.groupToggle,X,y); place(self.groupPreview,X+COL,y); y=y+46
         local h=self.kindHeads[1]; h.ftHeading.icon=nil; h:SetText("Show in"); place(h,X,y); y=y+24
         self:PlaceWhere("groupWhere",X,y);y=y+40
         place(self.groupColorButton,X,y);y=y+40
+        place(self.groupFightToggle,X,y);y=y+40
     elseif pane=="rank" then
         local function head(n,text) local h=self.kindHeads[n]; h.ftHeading.icon=nil; h:SetText(text); place(h,X,y); y=y+24 end
         head(1,"Alerts")
@@ -2292,6 +2628,10 @@ function Reminder:PaneStatus(key)
             if s.food then watched=watched+1 end
         end
         return (s.enabled and "On" or "Off").." · "..watched.." watched"
+    elseif key=="items" then
+        local n=0
+        for _,k in ipairs({"food","foodStat","campBag","campTent","talents","attractor","reagents"}) do if s[k] then n=n+1 end end
+        return n.." on"
     elseif key=="group" then return s.groupEnabled and "On" or "Off"
     elseif key=="rank" then return "Alerts "..(s.lowRank and "on" or "off").." · bar marker "..(s.rankMarker and "on" or "off")
     elseif key=="look" then
@@ -2311,7 +2651,7 @@ end
 -- Buff reminders is a group like the rest of ForeverTools: Your buffs,
 -- Group buffs, Low ranks, Look and position, and Cooldown reminders in the
 -- sidebar. The first four are pages of one window.
-local pages={self="BuffReminder",group="BuffGroup",rank="BuffRanks",look="BuffLook"}
+local pages={self="BuffReminder",items="BuffItems",group="BuffGroup",rank="BuffRanks",look="BuffLook"}
 Reminder.pages=pages
 Reminder.ownDockRefresh=true -- Refresh here redraws the notices, not the page
 function Reminder:Build()
@@ -2326,6 +2666,7 @@ function Reminder:Build()
         local function pane(control) self.paneControls[#self.paneControls+1]=control; return control end
         self.paneInfo={
             self={title="Your buffs",icon="Spell_Holy_WordFortitude",hint="Pick the buffs to watch. The gear on a buff gives it its own look."},
+            items={title="Food and items",icon="INV_Misc_Food_15",hint="Notices for food, camp items, talent points and reagents. The gear on a row gives it its own look."},
             group={title="Group buffs",icon="Spell_Holy_PrayerOfFortitude",hint="A notice when your group is missing your buff."},
             rank={title="Low ranks",icon="INV_Misc_Book_07",hint="Spells cast below your best rank. Visit a trainer once."},
             look={title="Look and position",icon="Ability_Rogue_Sprint",hint="Size, timing and place of the notices."},
@@ -2337,7 +2678,7 @@ function Reminder:Build()
         FT:Tooltip(self.toggle,"Self-buff reminders","A notice when one of your buffs is missing. Hidden in combat, on flights and while dead.")
         self.groupToggle=pane(FT:AccentButton(top,"",232,34,"party"))
         self.groupToggle:SetScript("OnClick",function() local s=self:Settings();s.groupEnabled=not s.groupEnabled;self:Apply() end)
-        FT:Tooltip(self.groupToggle,"Group reminders","A notice when someone in your group is missing your buff. Hidden in combat.")
+        FT:Tooltip(self.groupToggle,"Group reminders","A notice when someone in your group is missing your buff.")
         local tip="Shows sample notices, so you can drag them into place. Click again to lock them."
         self.moveButton=pane(FT:QuietButton(top,"Preview: Off",232,34,"Spell_Holy_MindVision"))
         self.moveButton:SetScript("OnClick",function() self:SetPreview(not self:PreviewOn()) end)
@@ -2402,13 +2743,20 @@ function Reminder:Build()
         FT:MakeChoice(self.foodWhen,{{"leveling","While leveling","Stops by itself at max level."},{"always","Always","Keeps reminding at max level too."}},function() return self:Settings().foodWhen end,function(v) self:Settings().foodWhen=v; self:Apply() end)
         FT:Tooltip(self.foodWhen,"When to remind","While leveling: stops at max level. Always: keeps reminding.")
         -- Camp items: tent and Cozy Sleeping Bag.
-        local camp=pane(FT:QuietButton(detail,"",232,32,"welcome")); self.campToggle=camp
-        camp.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-        camp:SetScript("OnClick",function() local s=self:Settings(); s.camp=not s.camp; if s.camp then s.enabled=true end; self.campItems=nil; self:Apply() end)
-        FT:Tooltip(camp,"Tent & sleeping bag","While leveling: a notice to use your tent (rested XP worth 5% of a level) when you have no rested XP left, or your Cozy Sleeping Bag (Well-Rested, up to +3% XP). Only when the item is in your bags and ready, you don't have its buff, you are not in an inn or city, a dungeon, raid, battleground or indoors, and not at a campfire (Camp Benefits).")
-        camp.gear=FT:QuietButton(camp,"",24,24); camp.gear:SetPoint("RIGHT",-4,0); FT:GearIcon(camp.gear)
-        camp.gear:SetScript("OnClick",function() self:OpenStyle("camp","Camp items") end)
-        FT:Tooltip(camp.gear,"Notice look","Its own look. Lit when set.")
+        local where="Only while leveling, when the item is in your bags and ready, and not in an inn or city, a dungeon, raid, battleground, indoors or at a campfire."
+        local function campRow(field,key,title,tip,icon)
+            local b=pane(FT:QuietButton(detail,"",232,32,"welcome"))
+            b.icon:SetTexture(icon)
+            b:SetScript("OnClick",function() local s=self:Settings(); s[field]=not s[field]; s.camp=s.campTent or s.campBag; if s[field] then s.enabled=true end; self.campItems=nil; self:Apply() end)
+            FT:Tooltip(b,title,tip.." "..where)
+            b.gear=FT:QuietButton(b,"",24,24); b.gear:SetPoint("RIGHT",-4,0); FT:GearIcon(b.gear)
+            b.gear:SetScript("OnClick",function() self:OpenStyle(key,title) end)
+            FT:Tooltip(b.gear,"Notice look","Its own look and its own text. Lit when set.")
+            b.field,b.key,b.title=field,key,title
+            return b
+        end
+        self.campToggle=campRow("campBag","campBag","Sleeping bag","A notice to use your Cozy Sleeping Bag (Well-Rested, up to +3% XP) when the buff is gone or about to run out.","Interface\\Icons\\INV_Misc_Bag_08")
+        self.tentToggle=campRow("campTent","campTent","Tent","A notice to use your tent (rested XP worth 5% of a level) when you have no rested XP left.","Interface\\Icons\\INV_Misc_Bag_10")
         -- Unspent talent points.
         local talent=pane(FT:QuietButton(detail,"",232,32,"welcome")); self.talentToggle=talent
         talent.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
@@ -2446,22 +2794,31 @@ function Reminder:Build()
                     list[2]={value="on",label="Remind when no poison",icon=POISON_ICON,tooltip="A notice when this weapon has no poison. Quiet until you can use poisons."}
                     return list
                 end
+                if self:WeaponKind()=="stone" then
+                    list[2]={value="on",label="Remind when no stone or oil",icon=self:BagStoneIcon() or STONE_ICON,tooltip="A notice when this weapon has nothing on it (sharpening stone, weightstone or oil) while you carry one."}
+                    return list
+                end
                 for _,name in ipairs(enchants) do if learned[name] then list[#list+1]={value=name,label=name,icon=learned[name].icon} end end
                 return list
             end,function(value)
-                if self:WeaponKind()=="poison" then self:Settings()[slot.."Poison"]=value=="on" else self:Settings()[slot.."Enchant"]=value end
+                local kind=self:WeaponKind()
+                if kind=="poison" then self:Settings()[slot.."Poison"]=value=="on"
+                elseif kind=="stone" then self:Settings()[slot.."Stone"]=value=="on"
+                else self:Settings()[slot.."Enchant"]=value end
                 if value~="" then self:Settings().enabled=true end
                 self:Apply()
             end,"welcome"))
             self[slot.."Dropdown"]=dropdown
             dropdown.gear=pane(FT:QuietButton(detail,"",28,28)); FT:GearIcon(dropdown.gear)
             dropdown.gear:SetScript("OnClick",function()
-                local what=self:WeaponKind()=="poison" and "poison" or "weapon buff"
+                local kind=self:WeaponKind()
+                local what=kind=="poison" and "poison" or kind=="stone" and "stone or oil" or "weapon buff"
                 self:OpenStyle("weapon:"..slot,(slot=="main" and "Main-hand " or "Off-hand ")..what)
             end)
             FT:Tooltip(dropdown.gear,"Notice look","Its own look, and reminders in combat. Lit when set.")
             FT:Tooltip(dropdown,"Weapon reminder",function()
                 if self:WeaponKind()=="poison" then return "A notice when this weapon has no poison. Quiet until you can use poisons. Empty hands and shields are ignored." end
+                if self:WeaponKind()=="stone" then return "A notice when this weapon has no sharpening stone, weightstone or oil on it. Only while you carry one. Empty hands and shields are ignored." end
                 return "The weapon buff to watch for this hand."
             end)
         end
@@ -2505,6 +2862,9 @@ function Reminder:Build()
         FT:MakeChoice(self.quietChoice,{{5,"5 minutes"},{10,"10 minutes"},{30,"30 minutes"},{60,"1 hour"},{0,"Until it changes","Quiet until another buff goes missing."}},
             function() return self:Settings().clickQuiet end,function(v) self:Settings().clickQuiet=v; self:Apply() end)
         FT:Tooltip(self.quietChoice,"Clicked away","A left or right click on a notice hides it. That buff then stays quiet this long.")
+        self.groupFightToggle=pane(FT:QuietButton(detail,"",W,32,"party"))
+        self.groupFightToggle:SetScript("OnClick",function() local s=self:Settings(); s.groupFight=(s.groupFight==false); if s.groupFight then s.groupEnabled=true end; self:Apply() end)
+        FT:Tooltip(self.groupFightToggle,"Keep in fights","The group notice stays up in a fight, as it was when the fight began (the game hides your group's buffs in a fight). Buffing someone takes them off it.")
         for _,entry in ipairs({{"textColor","Self text color"},{"groupTextColor","Group text color"}}) do
             local field,label=entry[1],entry[2]
             local color=pane(FT:QuietButton(detail,label,W,32,"fonts"))
@@ -2557,6 +2917,26 @@ function Reminder:ShowPage(pane)
     self:RefreshMenu()
 end
 function Reminder:Open() self:ShowPage("self") end
+-- What's new "Show me": food, camp items and reagents gathered in one
+-- notice, as a sample (works with the reminders off).
+function Reminder:WhatsNewDemo(body,on)
+    local d=self.newsDemo
+    if not on then if d then d:Hide() end; return end
+    if not d then
+        d=CreateFrame("Frame",nil,body); d:SetSize(262,92)
+        d.bg=d:CreateTexture(nil,"BACKGROUND"); d.bg:SetAllPoints(); d.bg:SetColorTexture(0,0,0,.55)
+        local rows={{"INV_Misc_Food_15","Well Fed missing"},{"INV_Misc_Bag_08","Use your sleeping bag (+3% XP)"},{"INV_Misc_Candle_01","Low on Holy Candle (3)"}}
+        for i,r in ipairs(rows) do
+            local t=d:CreateTexture(nil,"ARTWORK"); t:SetSize(24,24); t:SetPoint("TOPLEFT",6,-6-(i-1)*28)
+            t:SetTexture("Interface\\Icons\\"..r[1]); t:SetTexCoord(.07,.93,.07,.93)
+            local l=FT:Label(d,r[2],12); l:SetPoint("LEFT",t,"RIGHT",8,0); l:SetWidth(220); l:SetJustifyH("LEFT")
+            if l.SetWordWrap then l:SetWordWrap(false) end
+        end
+        self.newsDemo=d
+    end
+    d:SetParent(body); d:ClearAllPoints(); d:SetPoint("TOPLEFT"); d:Show()
+    return 262,92
+end
 function Reminder:PeekSelf()
     if self.previewSelf or self.moving then return end
     self.previewSelf=true; self.peekingSelf=true; self:Apply()
@@ -2604,7 +2984,7 @@ function Reminder:UnspentTalentPoints()
 end
 local talentEvents=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","PLAYER_TALENT_UPDATE","CHARACTER_POINTS_CHANGED","ACTIVE_TALENT_GROUP_CHANGED","PLAYER_LEVEL_UP","PLAYER_SPECIALIZATION_CHANGED","TRAIT_CONFIG_UPDATED","TRAIT_TREE_CURRENCY_INFO_UPDATED"}) do pcall(talentEvents.RegisterEvent,talentEvents,event) end
-talentEvents:SetScript("OnEvent",function() Reminder.specCache=nil end)
+talentEvents:SetScript("OnEvent",function(_,event) Reminder.specCache=nil; if event=="PLAYER_LEVEL_UP" then Reminder.foodKinds=nil end end)
 -- Food in the bags is read again after the bags change (only when the food
 -- reminders are on, and a moment after the last change).
 local bagEvents=CreateFrame("Frame"); bagEvents:RegisterEvent("BAG_UPDATE_DELAYED"); pcall(bagEvents.RegisterEvent,bagEvents,"GET_ITEM_INFO_RECEIVED")
@@ -2617,7 +2997,7 @@ bagEvents:SetScript("OnEvent",function(_,event)
         if FT.dbReady then FT:Coalesce("ftFoodBags",function() if Reminder.Refresh then Reminder:Refresh() end end,.5) end
         return
     end
-    Reminder.foodKinds=nil; Reminder.campItems=nil; Reminder.bagPoison=nil
+    Reminder.foodKinds=nil; Reminder.campItems=nil; Reminder.bagPoison=nil; Reminder.bagStone=nil
     if FT.Reagents then FT.Reagents:Changed(); if FT.Reagents.frame and FT.Reagents.frame:IsShown() then FT.Reagents:RefreshAmounts() end end
     if FT.dbReady then local s=Reminder:Settings(); if s.enabled and (s.food or s.foodStat or s.camp or s.reagents) then FT:Coalesce("ftFoodBags",function() if Reminder.Refresh then Reminder:Refresh() end end,.5) end end
 end)

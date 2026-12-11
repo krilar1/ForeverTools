@@ -1,6 +1,33 @@
 local addonName, FT = ...
 FT.name = addonName
-FT.version = "1.14.0"
+FT.version = "1.15.0"
+-- The addon's support page (help, questions, bug reports).
+FT.supportURL = "https://krilar.no/support/"
+-- Soft reserves and the raid log are made for one guild's website: members
+-- of Depression, Horde, on the PvP (EU) ruleset. Everyone else never sees
+-- them. The guild name can be missing for a moment after login, so the
+-- last clear answer is kept for each character.
+local PORTAL = {guild = "Depression", faction = "Horde", ruleset = "CAMWOWEU4Realm4PvP"}
+function FT:InGuildPortal()
+    local function plain(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+    local okG, guid = pcall(UnitGUID, "player"); if not (okG and plain(guid)) then guid = nil end
+    local store = type(self.db) == "table" and self.db or nil
+    local saved = store and guid and type(store.portalChars) == "table" and store.portalChars[guid]
+    local okN, guild = false, nil
+    if GetGuildInfo then okN, guild = pcall(GetGuildInfo, "player") end
+    if not (okN and plain(guild) and type(guild) == "string" and guild ~= "") then
+        -- No guild name yet: in a guild (but not read yet) keeps the last answer.
+        local okI, inGuild = false, nil
+        if IsInGuild then okI, inGuild = pcall(IsInGuild) end
+        if okI and plain(inGuild) and inGuild == false then saved = false end
+        return saved == true
+    end
+    local okF, faction = pcall(UnitFactionGroup, "player")
+    local ruleset = self.Bags and self.Bags.Ruleset and self.Bags:Ruleset()
+    local yes = guild == PORTAL.guild and okF and plain(faction) and faction == PORTAL.faction and ruleset == PORTAL.ruleset
+    if store and guid then store.portalChars = type(store.portalChars) == "table" and store.portalChars or {}; store.portalChars[guid] = yes and true or false end
+    return yes and true or false
+end
 FT.modules = {}
 FT.headingFont = "Fonts\\FRIZQT__.TTF"
 FT.bodyFont = "Fonts\\ARIALN.TTF"
@@ -1698,6 +1725,8 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "threat" then FT:OpenModule("Threat")
     elseif command:match("^mappoint") then if FT.MapPins then FT.MapPins:Command((message or ""):match("^%s*%S+%s*(.-)%s*$")) end
     elseif command == "recipes" then if FT.Recipes then FT.Recipes:Open() end
+    elseif (command == "raids" or command == "raid" or command:match("^raid%s") or command == "sr" or command == "softres" or command:match("^srtest") or command:match("^srdemo") or command == "srdebug") and not FT:InGuildPortal() then
+        print("|cffffd100ForeverTools|r: this is only for the Depression guild (Horde, PvP ruleset).")
     elseif command == "raids" then if FT.RaidLog then FT.RaidLog:Show() end
     elseif command == "raid" or command:match("^raid%s") then if FT.RaidLog then FT.RaidLog:Command((message or ""):match("^%s*%S+%s*(.-)%s*$")) end
     elseif command == "colordebug" then
@@ -1757,12 +1786,14 @@ SlashCmdList.FOREVERTOOLS = function(message)
     elseif command == "copy" then if FT.modules.Chat and FT.modules.Chat.OpenCopy then FT.modules.Chat:OpenCopy() end
     elseif command == "threatdebug" then if FT.modules.Threat and FT.modules.Threat.Debug then FT:DebugBox("Threat debug", function() FT.modules.Threat:Debug() end) end
     elseif command == "skindebug" then if FT.modules.IconStyles and FT.modules.IconStyles.SkinDebug then FT:DebugBox("Skin debug", function() FT.modules.IconStyles:SkinDebug() end) end
+    elseif command == "fooddebug" then if FT.modules.BuffReminder and FT.modules.BuffReminder.FoodDebug then FT.modules.BuffReminder:FoodDebug() end
     elseif command == "buffdebug" then if FT.modules.BuffReminder and FT.modules.BuffReminder.BuffDebug then FT.modules.BuffReminder:BuffDebug() end
     elseif command == "poisondebug" then if FT.modules.BuffReminder and FT.modules.BuffReminder.PoisonDebug then FT:DebugBox("Poison debug", function() FT.modules.BuffReminder:PoisonDebug() end) end
     elseif command == "powerdebug" then if FT.modules.BuffReminder and FT.modules.BuffReminder.PowerDebug then FT.modules.BuffReminder:PowerDebug() end
     elseif command == "bagdebug" then if FT.modules.IconStyles and FT.modules.IconStyles.BagDebug then FT:DebugBox("Bag debug", function() FT.modules.IconStyles:BagDebug() end) end
     elseif command == "start" then if FT.modules.Onboarding then FT.modules.Onboarding:ShowDemo() end
     elseif command == "setup" or command == "wizard" then if FT.modules.Onboarding then FT.modules.Onboarding:ShowSetup(true) end
+    elseif command == "support" or command == "help" then FT:CopySupport()
     elseif command == "whatsnew" or command == "news" then if FT.modules.Onboarding then FT.modules.Onboarding:ShowWhatsNew() end
     elseif command == "buffs" or command == "reminders" then FT:OpenModule("BuffReminder")
     elseif command == "chat" then FT:OpenModule("Chat")
@@ -1977,7 +2008,14 @@ function FT:ContentHeight(frame, margin)
         end
         if -y + h > low then low = -y + h end
     end
-    for _, c in ipairs({frame:GetChildren()}) do check(c) end
+    for _, c in ipairs({frame:GetChildren()}) do
+        check(c)
+        -- Rows kept in a holder frame but placed from the window's top-left
+        -- (the Your buffs page) count too: they were missed, and the window
+        -- stayed too short for them.
+        if c.GetChildren then for _, g in ipairs({c:GetChildren()}) do check(g) end end
+        if c.GetRegions then for _, r in ipairs({c:GetRegions()}) do check(r) end end
+    end
     for _, r in ipairs({frame:GetRegions()}) do check(r) end
     return low + (margin or 18)
 end
@@ -2612,6 +2650,10 @@ function FT:DebugBox(title, fn)
     if not ok then lines[#lines + 1] = "error: " .. tostring(err) end
     self:CopyBox(title, table.concat(lines, "\n"), "Ctrl+A to select all, Ctrl+C to copy, then paste it in a message.", true)
 end
+-- The support page link, ready to copy (System > General, What's new, /ft support).
+function FT:CopySupport()
+    self:CopyBox("Support page", self.supportURL, "Help, questions and bug reports. Press Ctrl+C to copy the link, then paste it in your browser.")
+end
 function FT:CopyBox(title, text, hint, tall)
     if self:CombatOpenRequest() then return end
     local frame = self.copyBox
@@ -2716,7 +2758,7 @@ end
 --   opts.get() -> on?, opts.set(on), opts.tip (tooltip text)
 function FT:TopPreview(frame, main, opts)
     local width = 150
-    local b = self:QuietButton(frame, "Preview: Off", width, main and main:GetHeight() or 34, "Spell_Holy_MindVision")
+    local b = self:QuietButton(frame, "Preview: Off", width, math.max(30, math.min(34, main and main:GetHeight() or 34)), "Spell_Holy_MindVision")
     if main then
         main:SetWidth(main:GetWidth() - width - 12)
         b:SetPoint("LEFT", main, "RIGHT", 12, 0)

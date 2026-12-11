@@ -59,7 +59,43 @@ function T:Settings()
     if type(s.slots)=="table" then for _,v in ipairs(s.slots) do if INFO[v] and not seen[v] then seen[v]=true; slots[#slots+1]=v end end end
     if #slots==0 then slots={13,14} end
     s.slots=slots
+    -- Where the buttons sit, per character (since 1.15.0): {x,y,grow,asked}.
+    -- A character without one keeps the shared spot (s.x, s.y) from before.
+    if type(s.places)~="table" then s.places={} end
     return s
+end
+local function charKey() local ok,g=pcall(UnitGUID,"player"); return ok and plain(g) and type(g)=="string" and g or nil end
+-- This character's place (made on first use), or nil before login.
+function T:MyPlace(make)
+    local s=self:Settings(); local key=charKey(); if not key then return nil end
+    local p=s.places[key]
+    if type(p)~="table" then
+        if not make then return nil end
+        p={}; s.places[key]=p
+    end
+    return p
+end
+-- Which way more buttons add on: "start" (right, or down when vertical),
+-- "end" (left, or up) or "center" (both ways). Spots saved before this
+-- choice grow both ways, as they always did.
+local GROW_POINT={h={start="LEFT",["end"]="RIGHT",center="CENTER"},v={start="TOP",["end"]="BOTTOM",center="CENTER"}}
+function T:Grow()
+    local p=self:MyPlace(); local g=p and p.grow
+    return (g=="start" or g=="end") and g or "center"
+end
+function T:GrowLabel(g,vertical)
+    if vertical==nil then vertical=self:Settings().vertical end
+    g=g or self:Grow()
+    if g=="center" then return "Both sides" end
+    if vertical then return g=="start" and "Down" or "Up" end
+    return g=="start" and "Right" or "Left"
+end
+local function pointXY(f,point)
+    if point=="LEFT" then local x,y=f:GetLeft(),select(2,f:GetCenter()); return x,y
+    elseif point=="RIGHT" then local x,y=f:GetRight(),select(2,f:GetCenter()); return x,y
+    elseif point=="TOP" then local x=f:GetCenter(); return x,f:GetTop()
+    elseif point=="BOTTOM" then local x=f:GetCenter(); return x,f:GetBottom() end
+    return f:GetCenter()
 end
 -- Cooldown of a worn slot or of an item ID: start, duration (or nil).
 local function slotCooldown(slot)
@@ -165,6 +201,29 @@ local function paintCooldown(button,start,duration,numbers)
         button.time:SetText((numbers and left and left>0) and short(left) or "")
     end
 end
+-- 1.15: charges of a trinket that has them (bottom right, like the action
+-- bars). The game counts uses with GetItemCount(id,false,true); more uses
+-- than items means it has charges. Remembered per item, so the last charge
+-- still shows.
+local function itemCount(id,uses)
+    local get=(C_Item and C_Item.GetItemCount) or GetItemCount
+    if not get or not id then return nil end
+    local ok,n=pcall(get,id,false,uses)
+    if ok and type(n)=="number" and not (issecretvalue and issecretvalue(n)) then return n end
+end
+function T:Charges(id)
+    if not id then return nil end
+    local items,uses=itemCount(id,false),itemCount(id,true)
+    if not (items and uses) then return nil end
+    FT.db.trinketCharged=FT.db.trinketCharged or {}
+    if uses>items then FT.db.trinketCharged[id]=true end
+    if FT.db.trinketCharged[id] then return uses end
+end
+local function paintCharges(b,id)
+    if not b.charges then return end
+    local n=T:Charges(id)
+    b.charges:SetText(n and n>0 and tostring(n) or "")
+end
 local function makeIcon(parent,name,secure)
     local b
     if secure then
@@ -176,6 +235,7 @@ local function makeIcon(parent,name,secure)
     local ok,cd=pcall(CreateFrame,"Cooldown",nil,b,"CooldownFrameTemplate")
     if ok and cd then cd:SetAllPoints(b.icon); if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end; b.cooldown=cd end
     b.time=b:CreateFontString(nil,"OVERLAY","NumberFontNormal"); b.time:SetPoint("CENTER",0,0)
+    b.charges=b:CreateFontString(nil,"OVERLAY","NumberFontNormal"); b.charges:SetPoint("BOTTOMRIGHT",-2,2); b.charges:SetJustifyH("RIGHT")
     local hi=b:CreateTexture(nil,"HIGHLIGHT"); hi:SetAllPoints(b.icon); hi:SetColorTexture(1,1,1,.15)
     return b
 end
@@ -290,7 +350,10 @@ function T:ShownSlots()
         local show=true
         if s.hideEmpty and #list==0 then show=false end
         -- One item for a chosen pair: only the slot it is in (or the first).
-        if show and pair and chosen[pair] and #list==1 then
+        -- Two copies of the same trinket count as one: most are
+        -- Unique-Equipped, so the second slot could never hold it.
+        local kinds=0; do local seen={}; for _,e in ipairs(list) do if e.id and not seen[e.id] then seen[e.id]=true; kinds=kinds+1 end end end
+        if show and pair and chosen[pair] and kinds==1 then
             local where=list[1].slot
             if where then show=where==slot else show=self:FirstOf(slot,pair) end
         end
@@ -323,24 +386,58 @@ function T:Layout()
     if s.vertical then f:SetSize(SIZE,SIZE*count+GAP*(count-1)) else f:SetSize(SIZE*count+GAP*(count-1),SIZE) end
     self:Place()
 end
--- Where it is: saved as its center (screen units), or a spot near the
--- middle of the screen, a little below and to the right of your character.
+-- Where it is: this character's spot (held at the side it grows from),
+-- else the shared spot from before 1.15.0 (its center), else a spot near
+-- the middle of the screen, a little below and to the right of you.
 function T:Place()
     local f=self.bar; if not f or busy() then return end
     local s=self:Settings(); local scale=f:GetScale() or 1
+    local p=self:MyPlace()
     f:ClearAllPoints()
-    if s.x and s.y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",s.x/scale,s.y/scale)
+    if p and num(p.x) and num(p.y) then
+        local point=GROW_POINT[s.vertical and "v" or "h"][self:Grow()]
+        f:SetPoint(point,UIParent,"BOTTOMLEFT",p.x/scale,p.y/scale)
+    elseif not (p and p.reset) and s.x and s.y then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",s.x/scale,s.y/scale)
     else f:SetPoint("CENTER",UIParent,"CENTER",140/scale,-120/scale) end
 end
-function T:SavePlace()
+-- Saves where the buttons are now, for this character only.
+function T:SavePlace(ask)
     local f=self.bar; if not f then return end
-    local x,y=f:GetCenter()
+    local p=self:MyPlace(true); if not p then return end
+    local s=self:Settings()
+    local point=GROW_POINT[s.vertical and "v" or "h"][self:Grow()]
+    local x,y=pointXY(f,point)
     if not (num(x) and num(y)) then return end
-    local s=self:Settings(); local scale=f:GetScale() or 1
-    s.x,s.y=x*scale,y*scale
+    local scale=f:GetScale() or 1
+    p.x,p.y=x*scale,y*scale; p.reset=nil
     if not busy() then self:Place() end
+    if ask~=false then self:AskGrow() end
 end
-function T:ResetPosition() local s=self:Settings(); s.x,s.y=nil,nil; self:Place() end
+-- Change the grow side without the buttons moving.
+function T:SetGrow(g)
+    local p=self:MyPlace(true); if not p or busy() then return end
+    local f=self.bar
+    p.grow=g; p.asked=true
+    if f and f:GetCenter() then self:SavePlace(false) end
+    self:Refresh()
+end
+-- The first time a character moves the buttons: which way should more add on?
+function T:AskGrow()
+    local p=self:MyPlace(); if not p or p.asked or busy() then return end
+    p.asked=true
+    local v=self:Settings().vertical
+    StaticPopupDialogs.FOREVERTOOLS_TRINKET_GROW={
+        text="Where should new trinket buttons go?\n\nWhen you get another trinket, a new button shows up next to this one.",
+        button1=self:GrowLabel("start",v),button2=self:GrowLabel("end",v),button3="Both sides",
+        OnAccept=function() T:SetGrow("start") end,OnCancel=function(_,_,why) if why~="timeout" then T:SetGrow("end") end end,
+        OnAlt=function() T:SetGrow("center") end,
+        timeout=0,whileDead=true,hideOnEscape=false,preferredIndex=3,showAlert=false}
+    if FT.ShowPopup then FT:ShowPopup("FOREVERTOOLS_TRINKET_GROW") else StaticPopup_Show("FOREVERTOOLS_TRINKET_GROW") end
+end
+function T:ResetPosition()
+    local p=self:MyPlace(true); if not p then return end
+    p.x,p.y=nil,nil; p.reset=true; self:Place()
+end
 -- Icons and cooldowns of the two buttons.
 function T:Update()
     local f=self.bar; if not f then return end
@@ -353,6 +450,8 @@ function T:Update()
         local start,duration=slotCooldown(b.slot)
         paintCooldown(b,start,duration,s.numbers)
         if start then running=true end
+        local wornID=GetInventoryItemID and GetInventoryItemID("player",b.slot)
+        paintCharges(b,(type(wornID)=="number" and not (issecretvalue and issecretvalue(wornID))) and wornID or nil)
         local q=self.queue[b.slot]
         b.next:SetShown(q~=nil); b.nextRim:SetShown(q~=nil); b.glow:SetShown(q~=nil)
         if q then
@@ -408,7 +507,7 @@ local function menuItem(self,m,i)
     if b then return b end
     b=makeIcon(m,nil,false)
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
-    b.worn=b:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); b.worn:SetPoint("BOTTOMRIGHT",-1,1)
+    b.worn=b:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); b.worn:SetPoint("TOPLEFT",2,-2)
     b.waitRim=b:CreateTexture(nil,"OVERLAY",nil,2); b.waitRim:SetPoint("TOPLEFT",-2,2); b.waitRim:SetPoint("BOTTOMRIGHT",2,-2)
     b.waitRim:SetTexture("Interface\\Buttons\\CheckButtonHilight"); b.waitRim:SetBlendMode("ADD"); b.waitRim:SetVertexColor(1,.82,.2); b.waitRim:Hide()
     b:SetScript("OnEnter",function(owner)
@@ -458,6 +557,7 @@ function T:FillMenu()
         if e.slot then start,duration=slotCooldown(e.slot) else start,duration=itemCooldown(e.id) end
         paintCooldown(b,start,duration,s.numbers)
         if start then running=true end
+        paintCharges(b,e.id)
         b.worn:SetText(e.slot and (SHORT[e.slot] or "•") or "")
         local row,col=math.floor((i-1)/per),(i-1)%per
         b:ClearAllPoints(); b:SetPoint("TOPLEFT",m,"TOPLEFT",PAD+col*(SIZE+GAP),-PAD-row*(SIZE+GAP))
@@ -613,6 +713,10 @@ function T:SetEvents(on)
     for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","BAG_UPDATE_COOLDOWN","BAG_UPDATE_DELAYED","SPELL_UPDATE_COOLDOWN"}) do
         if on then pcall(self.events.RegisterEvent,self.events,event) else pcall(self.events.UnregisterEvent,self.events,event) end
     end
+    -- A charge used up on a worn trinket (charges count).
+    if on and self.events.RegisterUnitEvent then pcall(self.events.RegisterUnitEvent,self.events,"UNIT_INVENTORY_CHANGED","player")
+    elseif not on then pcall(self.events.UnregisterEvent,self.events,"UNIT_INVENTORY_CHANGED")
+    end
 end
 function T:SetMoving(on)
     if busy() then return end
@@ -687,6 +791,7 @@ function T:Refresh()
     self.settingSize=true; self.sizeSlider:SetValue(s.size); self.settingSize=false
     FT:RefreshPreview(self.frame)
     self.hideEmpty.label:SetText("Hide empty slots: "..(s.hideEmpty and "On" or "Off")); FT:SetSelected(self.hideEmpty,s.hideEmpty)
+    self.growButton.label:SetText("Grows: "..self:GrowLabel())
     local names={}; for _,slot in ipairs(s.slots) do names[#names+1]=INFO[slot].name end
     self.slotsButton.label:SetText("Slots: "..table.concat(names,", "))
     self:RefreshOrder()
@@ -715,7 +820,14 @@ function T:Open()
         self.toggle:SetScript("OnClick",function() local s=self:Settings(); s.enabled=not s.enabled; self:Apply() end)
         FT:Tooltip(self.toggle,"Trinket menu","A row of buttons for your trinkets, or any gear you pick under Slots.")
         self.layout=FT:QuietButton(frame,"",240,32,"move"); self.layout:SetPoint("TOPLEFT",24,-136)
-        FT:MakeChoice(self.layout,{{false,"Side by side"},{true,"Vertical","One above the other."}},function() return self:Settings().vertical==true end,function(v) self:Settings().vertical=v; self:Apply() end)
+        FT:MakeChoice(self.layout,{{false,"Side by side"},{true,"Vertical","One above the other."}},function() return self:Settings().vertical==true end,function(v)
+            -- The buttons stay where they are; only the row turns.
+            local f=self.bar; local cx,cy
+            if f and not busy() and f:IsShown() then cx,cy=f:GetCenter() end
+            self:Settings().vertical=v; self:Apply()
+            local p=self:MyPlace()
+            if cx and p and num(p.x) and not busy() then f:ClearAllPoints(); f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",cx,cy); self:SavePlace(false) end
+        end)
         FT:Tooltip(self.layout,"Layout","Side by side, or one above the other.")
         self.numbers=FT:QuietButton(frame,"",240,32,"INV_Misc_PocketWatch_01"); self.numbers:SetPoint("TOPLEFT",276,-136)
         self.numbers:SetScript("OnClick",function() local s=self:Settings(); s.numbers=not s.numbers; self:Update(); self:Refresh() end)
@@ -744,7 +856,10 @@ function T:Open()
         FT:Tooltip(self.sizeSlider,"Size","Button size (70% to 150%).")
         local reset=FT:QuietButton(frame,"Reset position",240,32,"reset"); reset:SetPoint("TOPLEFT",24,-352)
         reset:SetScript("OnClick",function() if not busy() then self:ResetPosition() end end)
-        FT:Tooltip(reset,"Reset position","Put the buttons back near the middle of the screen.")
+        FT:Tooltip(reset,"Reset position","Put the buttons back near the middle of the screen. Each character has its own position.")
+        self.growButton=FT:QuietButton(frame,"",240,32,"Ability_Rogue_Sprint"); self.growButton:SetPoint("TOPLEFT",276,-352)
+        FT:MakeChoice(self.growButton,function() return {{"start",self:GrowLabel("start")},{"end",self:GrowLabel("end")},{"center","Both sides","Buttons are added on both sides, from the middle."}} end,function() return self:Grow() end,function(v) if not busy() then self:SetGrow(v) end end)
+        FT:Tooltip(self.growButton,"Grows","Where new buttons go when you get another trinket. The first button stays where it is. Saved for each character.")
         self.mouseover=FT:QuietButton(frame,"",240,32,"INV_Misc_Spyglass_02"); self.mouseover:SetPoint("TOPLEFT",24,-312)
         self.mouseover:SetScript("OnClick",function() local s=self:Settings(); s.mouseover=not s.mouseover; self:Fade(); self:Refresh() end)
         FT:Tooltip(self.mouseover,"Show on mouseover","Invisible until you point at them. They still work.")

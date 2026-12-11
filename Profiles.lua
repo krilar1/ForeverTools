@@ -58,9 +58,9 @@ function Profiles:ShowSwitcher(owner)
 end
 -- Only preferences are copied. Macro history and installed WoW macros belong to
 -- the character and are never rewritten by loading an appearance profile.
-local keys={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","macroScope","macroUnlearnedIcons","macroBulkMouseover","macroPoisonConfirm","macroUpdates","chat","system","customKeybinds","customFonts","lootRoll","tooltip","buffReminder","customMacros","flightTimer","leveling","dispelGlow","actionMacros","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert","alertStack","sapTracker","friendMarks","spellMarks","smartAlerts"}
+local keys={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","macroScope","macroUnlearnedIcons","macroBulkMouseover","macroPoisonConfirm","macroUpdates","chat","system","customKeybinds","customFonts","lootRoll","tooltip","buffReminder","customMacros","flightTimer","leveling","frameBuffs","actionMacros","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert","alertStack","sapTracker","friendMarks","spellMarks","smartAlerts"}
 -- Every module that must redraw after settings change (load, login, reset).
-local applyModules={"QualityOfLife","FontManager","UnitColors","IconStyles","Chat","System","CustomKeybinds","LootRoll","BuffReminder","FlightTimer","Leveling","DispelGlow","QuestTracker","MinimapIcons","RareAlert","Threat","CooldownReminder","SmartKey","Totems","DruidMana","SellMarks","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","MapPins","TradeLog","TargetAlert","AlertStack","SapTracker","FriendMarks","SpellMarks","SmartAlerts"}
+local applyModules={"QualityOfLife","FontManager","UnitColors","IconStyles","Chat","System","CustomKeybinds","LootRoll","BuffReminder","FlightTimer","Leveling","QuestTracker","MinimapIcons","RareAlert","Threat","CooldownReminder","SmartKey","Totems","DruidMana","SellMarks","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","MapPins","TradeLog","TargetAlert","AlertStack","SapTracker","FriendMarks","SpellMarks","SmartAlerts"}
 local function copy(value)
     if type(value) ~= "table" then return value end
     local result={}; for k,v in pairs(value) do result[k]=copy(v) end; return result
@@ -1004,7 +1004,7 @@ end)
 
 -- Settings only: saved profiles, custom macros/fonts, learned flight routes,
 -- rank knowledge and macro history are kept. A reload re-applies native UI.
-local resettable={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","chat","system","customKeybinds","lootRoll","tooltip","buffReminder","flightTimer","leveling","vendor","dispelGlow","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert"}
+local resettable={"fps","fonts","unitColors","iconStyles","welcome","minimapEnabled","minimapAngle","minimapCollectorAngle","chat","system","customKeybinds","lootRoll","tooltip","buffReminder","flightTimer","leveling","vendor","frameBuffs","rareAlert","threat","fireAlert","smartKey","totems","movers","queueTimer","trinkets","autoRelease","personal","interrupts","thanks","moveWindows","bags","enemies","diminish","enemyCooldowns","actionFade","tradeLog","targetAlert"}
 function Profiles:DefaultsForCharacter()
     for _,key in ipairs(resettable) do FT.db[key]=nil end
     self.active,self.selected=nil,nil
@@ -1083,7 +1083,7 @@ end
 function Profiles:Normalize()
     -- Every module fills in its defaults first, so opening a page for the
     -- first time never counts as a change.
-    for _,name in ipairs({"LootRoll","System","Tooltip","QualityOfLife","FlightTimer","BuffReminder","CooldownReminder","Leveling","UnitColors","Chat","CustomKeybinds","IconStyles","DispelGlow","RareAlert","Threat","SmartKey","Totems","Movers","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","TradeLog"}) do
+    for _,name in ipairs({"LootRoll","System","Tooltip","QualityOfLife","FlightTimer","BuffReminder","CooldownReminder","Leveling","UnitColors","Chat","CustomKeybinds","IconStyles","RareAlert","Threat","SmartKey","Totems","Movers","QueueTimer","Trinkets","AutoRelease","PersonalResource","Interrupts","Bags","Enemies","Diminish","EnemyCooldowns","TradeLog"}) do
         local module=FT.modules[name]
         if module and module.Settings then pcall(module.Settings,module) end
     end
@@ -1378,7 +1378,7 @@ end
 -- by an earlier (or later) version must still bring everything it can. Each
 -- setting area that fails the checks is left out (it keeps its defaults) and
 -- named in skipped; the rest is imported.
-local areaNames={fps="FPS counter",fonts="Fonts",unitColors="Unit frames",iconStyles="Skins",chat="Chat",system="System settings",customKeybinds="Mouse-wheel casting",customFonts="Your font files",lootRoll="Loot rolls",tooltip="Tooltip",buffReminder="Buff reminders",customMacros="Your macros",flightTimer="Flight timer",leveling="Leveling stats",dispelGlow="Dispel glow",actionMacros="Macro places",rareAlert="Rare alerts",threat="Threat meter",fireAlert="Fire alert",smartKey="Smart key",totems="Totems",movers="Element positions",queueTimer="Battleground timer",trinkets="Trinket menu",autoRelease="Auto release",personal="Game resource bars",interrupts="Interrupt bar",thanks="Thanks",moveWindows="Game window places",bags="Bags",enemies="Enemy alerts",diminish="Diminishing returns",enemyCooldowns="Enemy cooldowns",actionFade="Action bars on mouseover",tradeLog="Trade log",targetAlert="Targeted alert",alertStack="Alert stack",sapTracker="Sap tracker",friendMarks="Marked group players",spellMarks="Spell marks",smartAlerts="Smart alerts"}
+local areaNames={fps="FPS counter",fonts="Fonts",unitColors="Unit frames",iconStyles="Skins",chat="Chat",system="System settings",customKeybinds="Mouse-wheel casting",customFonts="Your font files",lootRoll="Loot rolls",tooltip="Tooltip",buffReminder="Buff reminders",customMacros="Your macros",flightTimer="Flight timer",leveling="Leveling stats",frameBuffs="Buffs on group frames",actionMacros="Macro places",rareAlert="Rare alerts",threat="Threat meter",fireAlert="Fire alert",smartKey="Smart key",totems="Totems",movers="Element positions",queueTimer="Battleground timer",trinkets="Trinket menu",autoRelease="Auto release",personal="Game resource bars",interrupts="Interrupt bar",thanks="Thanks",moveWindows="Game window places",bags="Bags",enemies="Enemy alerts",diminish="Diminishing returns",enemyCooldowns="Enemy cooldowns",actionFade="Action bars on mouseover",tradeLog="Trade log",targetAlert="Targeted alert",alertStack="Alert stack",sapTracker="Sap tracker",friendMarks="Marked group players",spellMarks="Spell marks",smartAlerts="Smart alerts"}
 function Profiles:ValidateImport(data)
     if type(data)~="table" then return nil,"Invalid or unsupported profile." end
     local result=self:StrictImport(data)
@@ -1414,7 +1414,7 @@ function Profiles:StrictImport(data)
     if not check(result.alertStack,{grow="string",size="number",x="number",y="number",members="table"}) then return nil,"Invalid alert stack settings." end
     if not check(result.sapTracker,{enabled="boolean",sound="boolean",size="number",x="number",y="number",autoMark="boolean",mark1="number",mark2="number"}) then return nil,"Invalid Sap tracker settings." end
     if not check(result.friendMarks,{enabled="boolean",onJoin="boolean",onInvite="boolean",onTrade="boolean",shareGroup="boolean",shareGuild="boolean",others="boolean",tooltip="boolean",sound="boolean",x="number",y="number"}) then return nil,"Invalid marked group player settings." end
-    if not check(result.spellMarks,{enabled="boolean",marks="table",hide="table",ask="boolean",asked="table",fade="boolean",showFixed="table"}) then return nil,"Invalid spell mark settings." end
+    if not check(result.spellMarks,{enabled="boolean",marks="table",hide="table",ask="boolean",asked="table",fade="boolean",timeRing="boolean",showFixed="table"}) then return nil,"Invalid spell mark settings." end
     if type(result.spellMarks)=="table" and type(result.spellMarks.marks)=="table" then
         for class,list in pairs(result.spellMarks.marks) do
             if type(class)~="string" or type(list)~="table" then return nil,"Invalid spell mark settings." end
@@ -1446,12 +1446,12 @@ function Profiles:StrictImport(data)
             end
         end
     end
-    if not check(result.trinkets,{enabled="boolean",vertical="boolean",numbers="boolean",mouseover="boolean",hideEmpty="boolean",size="number",x="number",y="number",locked="boolean",slots="table"}) then return nil,"Invalid trinket menu settings." end
+    if not check(result.trinkets,{enabled="boolean",vertical="boolean",numbers="boolean",mouseover="boolean",hideEmpty="boolean",size="number",x="number",y="number",locked="boolean",slots="table",places="table"}) then return nil,"Invalid trinket menu settings." end
     if result.trinkets and result.trinkets.slots then for _,v in pairs(result.trinkets.slots) do if type(v)~="number" or v<1 or v>19 then return nil,"Invalid trinket menu slots." end end end
     if not check(result.tradeLog,{enabled="boolean",button="boolean"}) then return nil,"Invalid trade log settings." end
     if not check(result.targetAlert,{enabled="boolean",sound="boolean",names="boolean",background="boolean",flash="boolean",color="string",where="string",again="number",size="number",x="number",y="number"}) then return nil,"Invalid targeted alert settings." end
     if not check(result.bags,{countRecipes="boolean",skipBank="boolean",rows="boolean",gold="boolean",view="boolean",counts="boolean",locked="boolean",buttons="boolean",countSplit="boolean",countSelf="boolean",countGuild="boolean",countShift="boolean",countSpacer="boolean",countFullNames="boolean",fullNamesOn="boolean",countStyle="string",countPlace="string",bagX="number",bagY="number",bankX="number",bankY="number",order="string",insert="string",cleanup="string"}) then return nil,"Invalid bag settings." end
-    if not check(result.enemies,{kd="boolean",stealth="boolean",fade="boolean",marks="boolean",nearby="boolean",instances="boolean",sound="boolean",flash="boolean",markTooltip="boolean",size="number",nearSize="number",nearTime="number",x="number",y="number",nearX="number",nearY="number",nearDock="string",nearCollapsed="boolean",nearShowEmpty="boolean",nearAlong="number",nearCorner="string",nearRows="number",nearFade="boolean",statsSort="string",shareGuild="boolean",shareFriends="boolean",shared="boolean"}) then return nil,"Invalid enemy alert settings." end
+    if not check(result.enemies,{kd="boolean",stealth="boolean",fade="boolean",marks="boolean",nearby="boolean",instances="boolean",sound="boolean",flash="boolean",markTooltip="boolean",size="number",nearSize="number",nearTime="number",x="number",y="number",nearX="number",nearY="number",nearDock="string",nearCollapsed="boolean",nearShowEmpty="boolean",nearAlong="number",nearCorner="string",nearRows="number",nearFade="boolean",statsSort="string",hkWindow="boolean",shareGuild="boolean",shareFriends="boolean",shared="boolean"}) then return nil,"Invalid enemy alert settings." end
     if not check(result.flightTimer,{enabled="boolean",font="string",size="number",outline="string",color="table",x="number",y="number",bar="boolean",classColor="boolean"}) then return nil,"Invalid flight timer settings." end
     if not check(result.lootRoll,{x="number",y="number",custom="boolean"}) then return nil,"Invalid loot-roll position." end
     if not check(result.leveling,{enabled="boolean",progress="boolean",rested="boolean",perHour="boolean",timeToLevel="boolean",kills="boolean",tooltip="boolean",fontSize="number",x="number",y="number",screenWidth="number",screenHeight="number",layout="string",order="table",background="boolean",backgroundColor="table",backgroundAlpha="number",align="string"}) then return nil,"Invalid leveling settings." end
@@ -1471,12 +1471,10 @@ function Profiles:StrictImport(data)
         if type(pref)~="table" or not check(pref,{enabled="boolean",up="table",down="table",npcs="boolean",fightDispel="string"}) then return nil,"Invalid bindings." end
         for _,dir in ipairs({"up","down"}) do if not check(pref[dir],{spellID="number",friendly="string",hostile="string"}) then return nil,"Invalid spell." end end
     end
-    if not check(result.dispelGlow,{enabled="boolean",player="boolean",target="boolean",focus="boolean",party="boolean",raid="boolean",strength="string",pulse="boolean",colors="table"}) then return nil,"Invalid dispel glow settings." end
-    for name,color in pairs(result.dispelGlow and result.dispelGlow.colors or {}) do
-        if type(name)~="string" or type(color)~="table" then return nil,"Invalid dispel glow color." end
-        for i=1,3 do local v=color[i]; if type(v)~="number" or v<0 or v>1 then return nil,"Invalid dispel glow color." end end
-    end
-    if result.dispelGlow and result.dispelGlow.strength and not FT.modules.DispelGlow.strengths[result.dispelGlow.strength] then return nil,"Invalid glow strength." end
+    if not check(result.frameBuffs,{enabled="boolean",party="boolean",raid="boolean",size="string",max="number",corner="string",swipe="boolean",numbers="boolean",hideGame="boolean",x="number",y="number"}) then return nil,"Invalid group frame buff settings." end
+    -- Dispel glow was removed in 1.15 (the game has its own); old profiles
+    -- still import, its part is dropped.
+    result.dispelGlow=nil
     for class,layout in pairs(result.actionMacros or {}) do
         if type(class)~="string" or type(layout)~="table" then return nil,"Invalid macro placements." end
         for slot,entry in pairs(layout) do
@@ -1533,7 +1531,7 @@ function Profiles:StrictImport(data)
     if not check(result.smartKey,{enabled="boolean",key="string",confirmed="boolean"}) then return nil,"Invalid smart key settings." end
     if not check(result.fireAlert,{sound="string",channel="string"}) then return nil,"Invalid standing-in-fire settings." end
     if not check(result.rareAlert,{enabled="boolean",sound="boolean",soundKey="string",duration="number",size="number",glow="table",x="number",y="number"}) then return nil,"Invalid rare alert settings." end
-    if not check(result.buffReminder,{noticeLayout="string",enabled="boolean",combatAll="boolean",selected="table",mainEnchant="string",offEnchant="string",mainPoison="boolean",offPoison="boolean",manualSpec="table",rankMarker="boolean",ignoredRanks="table",selfWhere="table",groupWhere="table",chosenSpec="table",hideAfter="number",styles="table",food="boolean",foodWhen="string",foodStat="boolean",camp="boolean",talents="boolean",attractor="boolean",campRefresh="number",reagents="boolean",reagentLow="table",reagentLowPrev="table",clickQuiet="number",powerReady="boolean",combat="table"}) then return nil,"Invalid buff reminders." end
+    if not check(result.buffReminder,{noticeLayout="string",enabled="boolean",combatAll="boolean",selected="table",mainEnchant="string",offEnchant="string",mainPoison="boolean",offPoison="boolean",manualSpec="table",rankMarker="boolean",ignoredRanks="table",selfWhere="table",groupWhere="table",chosenSpec="table",hideAfter="number",styles="table",food="boolean",foodWhen="string",foodStat="boolean",camp="boolean",talents="boolean",attractor="boolean",campRefresh="number",reagents="boolean",reagentLow="table",reagentLowPrev="table",clickQuiet="number",powerReady="boolean",combat="table",mainStone="boolean",offStone="boolean",campTent="boolean",campBag="boolean",buffWhere="table",groupFight="boolean"}) then return nil,"Invalid buff reminders." end
     for name,on in pairs(result.buffReminder and result.buffReminder.combat or {}) do
         if type(name)~="string" or #name>80 or on~=true then return nil,"Invalid combat reminder." end
     end

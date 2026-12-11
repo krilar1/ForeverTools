@@ -239,7 +239,7 @@ function Demo:Refresh()
     local y
     if not role then
         f.title:SetText("Soft reserve demo")
-        f.text:SetText("Practise a raid's loot rolls on your own. Fake raiders roll, pass, misroll and tie. Nothing is sent to the raid, no /roll is made and nothing is handed out.\n\nTry it as:")
+        f.text:SetText("Practice a raid's loot rolls on your own. Fake raiders roll, pass, misroll and tie. Nothing is sent to the raid, no /roll is made and nothing is handed out.\n\nTry it as:")
         y=-52-(f.text:GetStringHeight() or 60)-10
         f.lm:ClearAllPoints(); f.lm:SetPoint("TOPLEFT",16,y); f.raider:ClearAllPoints(); f.raider:SetPoint("LEFT",f.lm,"RIGHT",8,0)
         y=y-40

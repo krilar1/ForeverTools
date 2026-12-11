@@ -1,6 +1,8 @@
 local _,FT=...
--- The "Eat & Drink" macro (Macros > Mage): one button that eats mage-made
--- food when you are hurt and drinks mage-made water when your mana is low.
+-- The "Eat & Drink" macro (Macros, every class): one button that eats when
+-- you are hurt and drinks when your mana is low.
+--   * Mages: only mage-made food and water (and it conjures more).
+--   * Other classes: the best food and drink you carry; mage-made first.
 -- Buff food is never used: that is yours to eat when the buff runs out.
 --   * Health missing and mana missing: it eats and drinks at once.
 --   * Health full: it only drinks. Mana full (or no mana): it only eats.
@@ -55,6 +57,7 @@ function Meal:Carried()
     local complete=true
     if not C_Container or not C_Container.GetContainerNumSlots then return best end
     local level=UnitLevel and number(UnitLevel("player")) or 1
+    local _,class=UnitClass("player"); local mage=class=="MAGE"
     local seen={}
     for bag=0,(tonumber(NUM_TOTAL_EQUIPPED_BAG_SLOTS) or tonumber(NUM_BAG_SLOTS) or 4) do
         local okCount,count=pcall(C_Container.GetContainerNumSlots,bag)
@@ -67,10 +70,13 @@ function Meal:Carried()
                     if kind=="pending" then complete=false; kind=nil; self.waiting=true end
                     local name,itemLevel,minLevel=itemInfo(id)
                     if kind and not name then complete=false end
-                    -- Only mage-made food and water: your own buff food is left
-                    -- for you to eat when you choose.
-                    if kind and name and minLevel<=level and self:Conjured(name,bag,slot) then
-                        local score=itemLevel
+                    -- Mages: only mage-made food and water. Others: anything
+                    -- but buff food (left for you to eat when you choose),
+                    -- mage-made first.
+                    local conjured=kind and name and minLevel<=level and self:Conjured(name,bag,slot)
+                    local usable=conjured or (kind and name and minLevel<=level and not mage and not self:BuffFood(bag,slot))
+                    if usable then
+                        local score=itemLevel+(conjured and 1000 or 0)
                         for _,want in ipairs({"food","drink"}) do
                             if kind==want or kind=="both" then
                                 if not best[want] or score>best[want].score then best[want]={id=id,name=name,score=score} end
@@ -94,6 +100,18 @@ function Meal:Conjured(name,bag,slot)
                 local text=line.leftText
                 if plain(text) and type(text)=="string" and text:lower():find("conjured item",1,true) then return true end
             end
+        end
+    end
+    return false
+end
+-- Buff food (Well Fed): never used by the macro.
+function Meal:BuffFood(bag,slot)
+    if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+    local ok,data=pcall(C_TooltipInfo.GetBagItem,bag,slot)
+    if ok and type(data)=="table" and type(data.lines)=="table" then
+        for _,line in ipairs(data.lines) do
+            local text=line.leftText
+            if plain(text) and type(text)=="string" and text:lower():find("well fed",1,true) then return true end
         end
     end
     return false

@@ -24,6 +24,7 @@ local function settings() return FT.modules.System:Settings() end
 -- On when switched on, or when the loot master shared a list with you (raiders
 -- see it without importing; "Roll windows from the loot master" off stops that).
 function SR:Enabled()
+    if not FT:InGuildPortal() then return false end
     local s=settings()
     if s.softRes==true then return true end
     if s.softResRolls==false then return false end
@@ -547,7 +548,7 @@ function SR:Open()
         frame.rolls=FT:QuietButton(frame,"",404,30,"INV_Misc_Dice_01"); frame.rolls:SetPoint("TOPLEFT",24,-100)
         frame.demo=FT:QuietButton(frame,"Try it (demo)",140,30,"INV_Misc_Dice_02"); frame.demo:SetPoint("TOPLEFT",436,-100)
         frame.demo:SetScript("OnClick",function() if FT.SoftResDemo then FT.SoftResDemo:Ask() end end)
-        FT:Tooltip(frame.demo,"Try it (demo)","Practise a raid's loot rolls on your own, as the loot master or as a raider. Fake raiders roll; nothing is sent to anyone and no /roll is made.")
+        FT:Tooltip(frame.demo,"Try it (demo)","Practice a raid's loot rolls on your own, as the loot master or as a raider. Fake raiders roll; nothing is sent to anyone and no /roll is made.")
         frame.rolls:SetScript("OnClick",function() local s=settings(); s.softResRolls=s.softResRolls==false; SR:Apply() end)
         FT:Tooltip(frame.rolls,"Roll windows from the loot master","When the loot master, leader or an assistant starts a roll with ForeverTools, a window shows the item, who reserved it and buttons to roll. Their list is shared with you too, so you see reserves without importing. On at first.")
         -- List view.
@@ -671,7 +672,7 @@ function SR:Refresh()
         local given={}
         for i=math.max(1,#ev.awards-5),#ev.awards do
             local a=ev.awards[i]; local _,link=itemInfo(a.item)
-            given[#given+1]=(link:find("|H",1,true) and link or ("item "..a.item)).." → "..a.to..(a.roll and (" ("..a.roll..(a.sr and " SR" or "")..")") or "")
+            given[#given+1]=(link:find("|H",1,true) and link or ("item "..a.item)).." to "..a.to..(a.roll and (" ("..a.roll..(a.sr and " SR" or "")..")") or "")
         end
         lines[#lines+1]="Given out ("..#ev.awards.."): "..table.concat(given,", ")
     end

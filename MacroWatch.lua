@@ -15,6 +15,12 @@ local _,FT=...
 --     each group with a main hand and an off hand choice, the new weapon put
 --     in wherever the old one was. Update changes them all at once. Asked
 --     once per new weapon; /ft weaponswap opens it any time.
+--   * Food and drink: the first food, drink and buff food you eat (from a
+--     stack of 5 or more) are learned. When you later eat or drink a new one
+--     from a stack of 5 or more, macros that name the old one can switch to
+--     it: "Update 2 macros that use Tough Jerky?" Update / Not now / Always.
+--     One or two random dropped items never ask. The Eat & Drink macro
+--     looks after itself and is left alone.
 --   * Never in a fight (macros can't change then): it waits until after.
 local W={}
 local function plain(v) return v~=nil and not (issecretvalue and issecretvalue(v)) end
@@ -114,7 +120,7 @@ function W:ApplyFamily(change)
     for _,m in ipairs(change.macros) do if edit(m.index,m.body,m.new) then n=n+1 end end
     -- An earlier version picked in the macro editor gives way to the new one.
     if type(FT.db.macroFamilyPick)=="table" then FT.db.macroFamilyPick[change.fam.head]=nil end
-    if n>0 then FT:Toast(n.." macro"..(n==1 and "" or "s").." now use "..change.new..".",4) end
+    if n>0 then FT:Toast(n.." macro"..(n==1 and " now uses " or "s now use ")..change.new..".",4) end
     local mf=MF(); if mf and mf.frame and mf.frame:IsShown() and mf.UpdatePreview then pcall(mf.UpdatePreview,mf) end
     return n
 end
@@ -141,16 +147,99 @@ function W:AskFamily(change,answered)
         button1="Update",button2="Not now",button3="Always",timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
         OnAccept=function() local c=W.asking; W.asking=nil; if W.answered then W.answered() end; if c then W:ApplyFamily(c) end; W:Next() end,
         OnCancel=function() W.asking=nil; if W.answered then W.answered() end; W:Next() end,
-        OnAlt=function() local c=W.asking; W.asking=nil; FT.db.macroFamilyAuto=true; if W.answered then W.answered() end; if c then W:ApplyFamily(c) end; W:Next() end,
+        OnAlt=function() local c=W.asking; W.asking=nil; FT.db[c and c.autoKey or "macroFamilyAuto"]=true; if W.answered then W.answered() end; if c then W:ApplyFamily(c) end; W:Next() end,
     }
     self.answered=answered
     local n=#change.macros
-    StaticPopupDialogs.FOREVERTOOLS_MACRO_FAMILY.text="|cffffd100"..change.new.."|r is "..(change.fam.kind=="item" and "in your bags" or "learned")..".\n\nUpdate "..n.." macro"..(n==1 and "" or "s").." that use "..table.concat(change.olds,", ").."?\n\n|cffa8967aAlways: update by itself from now on.|r"
+    local where=change.fam.kind=="food" and (change.fam.verb or "eating") or change.fam.kind=="item" and "in your bags" or "learned"
+    StaticPopupDialogs.FOREVERTOOLS_MACRO_FAMILY.text=(change.fam.kind=="food" and "You're "..where.." |cffffd100"..change.new.."|r" or "|cffffd100"..change.new.."|r is "..where)..".\n\nUpdate "..n.." macro"..(n==1 and " that uses " or "s that use ")..table.concat(change.olds,", ").."?\n\n|cffa8967aAlways: update by itself from now on.|r"
     if not FT:ShowPopup("FOREVERTOOLS_MACRO_FAMILY") then self.asking=nil; self.pending=true end
 end
 -- After one answer, the next family (or a pending weapon question).
 function W:Next()
-    if FT.Coalesce then FT:Coalesce("macroWatchNext",function() W:CheckFamilies(); W:CheckWeapons() end,.5) end
+    if FT.Coalesce then FT:Coalesce("macroWatchNext",function() W:CheckFamilies(); W:CheckFood(); W:CheckWeapons() end,.5) end
+end
+-- Food and drink ------------------------------------------------------------------
+-- Learned per character: {food=, drink=, both=, buff=} = item name.
+-- Kind: buff food (Well Fed) is its own kind, so eating it never swaps your
+-- everyday food in a macro, and the other way round.
+local FOOD_SPELLS={Food=true,Drink=true,Refreshment=true}
+local function itemSpell(id)
+    local get=(C_Item and C_Item.GetItemSpell) or GetItemSpell
+    local name,spell=call(get,id)
+    return plain(name) and name or nil,plain(spell) and spell or nil
+end
+local function foodKind(id)
+    local meal=FT.modules.FoodWater or FT.Meal
+    local kind=meal and meal.Kind and meal:Kind(id)
+    if not kind then
+        local name=itemSpell(id)
+        kind=name=="Food" and "food" or name=="Drink" and "drink" or name=="Refreshment" and "both" or nil
+    end
+    if kind~="food" and kind~="drink" and kind~="both" then return nil end
+    if kind=="food" and C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local data=call(C_TooltipInfo.GetItemByID,id)
+        if type(data)=="table" and type(data.lines)=="table" then
+            for _,line in ipairs(data.lines) do
+                local t=line.leftText
+                if plain(t) and type(t)=="string" and t:lower():find("well fed",1,true) then return "buff" end
+            end
+        end
+    end
+    return kind
+end
+-- Which bag item a Food/Drink cast came from: each food has its own spell.
+local function itemForSpell(spellID)
+    if not (C_Container and C_Container.GetContainerNumSlots) then return nil end
+    for bag=0,(tonumber(NUM_TOTAL_EQUIPPED_BAG_SLOTS) or tonumber(NUM_BAG_SLOTS) or 4) do
+        local count=call(C_Container.GetContainerNumSlots,bag)
+        for slot=1,(type(count)=="number" and count or 0) do
+            local id=call(C_Container.GetContainerItemID,bag,slot)
+            if plain(id) and type(id)=="number" then
+                local _,spell=itemSpell(id)
+                if spell==spellID then return id end
+            end
+        end
+    end
+end
+function W:Ate(spellID)
+    if self:Mode()=="off" or not (plain(spellID) and type(spellID)=="number") then return end
+    local spellName=C_Spell and C_Spell.GetSpellName and call(C_Spell.GetSpellName,spellID)
+    if not (plain(spellName) and FOOD_SPELLS[spellName]) then return end
+    local id=itemForSpell(spellID); if not id then return end
+    -- From a stack: 4 or more left after this one (5+ before).
+    local left=call((C_Item and C_Item.GetItemCount) or GetItemCount,id)
+    if not (plain(left) and type(left)=="number" and left>=4) then return end
+    local kind=foodKind(id)
+    local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name=call(get,id)
+    if not (kind and plain(name) and type(name)=="string" and name~="") then return end
+    local learned=charStore("macroFoodLearned")
+    local old=learned[kind]
+    learned[kind]=name
+    if not old or old==name then return end
+    local skip=(FT.modules.FoodWater and FT.modules.FoodWater.NAME) or "Eat & Drink"
+    local change={fam={head="food:"..kind,kind="food",verb=(kind=="drink" and "drinking" or "eating")},new=name,olds={old},macros={},autoKey="macroFoodAuto"}
+    for _,m in ipairs(self:Macros()) do
+        if m.name~=skip and findWhole(m.body,old) then
+            change.macros[#change.macros+1]={index=m.index,body=m.body,new=(replaceWhole(m.body,old,name))}
+        end
+    end
+    if #change.macros==0 then return end
+    self.foodChange=change
+    self:CheckFood()
+end
+function W:CheckFood()
+    local change=self.foodChange
+    if not change or not FT.dbReady or self:Mode()=="off" then return end
+    if busy() then self.pending=true; return end
+    if self:Mode()=="auto" or FT.db.macroFoodAuto==true then
+        self.foodChange=nil; self:ApplyFamily(change)
+    elseif not self.asking then
+        self.foodChange=nil
+        self:AskFamily(change,function() end)
+        if self.asking==nil then self.foodChange=change end
+    end
 end
 -- Weapons -----------------------------------------------------------------------
 local HANDS={16,17,18}
@@ -218,38 +307,40 @@ function W:CheckWeapons()
     local inSlot={}
     for _,set in ipairs(sets) do for n,name in pairs(set.slots) do inSlot[n]=inSlot[n] or {}; inSlot[n][name]=true end end
     local asked=charStore("macroWeaponAsked")
+    -- Every hand at once (1.15): a new two-hander and a new one-hand +
+    -- shield equipped together were handled one at a time, the rest lost.
+    local map,changes={},{}
     for _,slot in ipairs(HANDS) do
         local new,old=self.worn[slot],before[slot]
         if new and new~=old and not used[new] and not asked[new] then
-            -- Which weapon it takes the place of: the one it replaced, if the
-            -- macros use it and it's the same kind; else the only one of its kind.
             local kind=self:Kind(new)
             -- Same kind, both known (an item not in your bags can't be looked up).
             local function same(name) local k=self:Kind(name); return kind and k and k==kind and k~="fishing" end
             local here=inSlot[slot] or {}
             local replaces
-            -- What this hand wore before, if your macros swap to it: always
-            -- (1.11.0: daggers in place of swords never asked; the window
-            -- lets you pick per macro anyway). Fishing poles stay out.
-            if old and here[old] and self:Kind(old)~="fishing" then replaces=old
+            -- What this hand wore before, if your macros swap to it and it is
+            -- the same kind (a new two-hander never takes a one-hander's place:
+            -- that picked the wrong weapon). Kind unknown: still the old one.
+            local oldKind=old and self:Kind(old)
+            if old and here[old] and oldKind~="fishing" and not map[old] and (not kind or not oldKind or oldKind==kind) then replaces=old
             else
                 local found={}
-                for name in pairs(here) do if same(name) and name~=new then found[#found+1]=name end end
+                for name in pairs(here) do if same(name) and name~=new and not map[name] then found[#found+1]=name end end
                 if #found==1 then replaces=found[1] end
             end
             if replaces and kind~="fishing" then
-                asked[new]=true
-                local touched={}
-                for _,set in ipairs(sets) do for _,name in pairs(set.slots) do if name==replaces then touched[#touched+1]=set; break end end end
-                if self:Mode()=="auto" then
-                    local choice={}
-                    for _,set in ipairs(touched) do choice[set.key]={}; for s,name in pairs(set.slots) do choice[set.key][s]=name==replaces and new or name end end
-                    self:ApplySwaps(touched,choice)
-                else self:OpenSwap(touched,replaces,new) end
-                return
+                asked[new]=true; map[replaces]=new; changes[#changes+1]={old=replaces,new=new}
             end
         end
     end
+    if #changes==0 then return end
+    local touched={}
+    for _,set in ipairs(sets) do for _,name in pairs(set.slots) do if map[name] then touched[#touched+1]=set; break end end end
+    if self:Mode()=="auto" then
+        local choice={}
+        for _,set in ipairs(touched) do choice[set.key]={}; for s,name in pairs(set.slots) do choice[set.key][s]=map[name] or name end end
+        self:ApplySwaps(touched,choice)
+    else self:OpenSwap(touched,changes) end
 end
 -- Rewrite the /equipslot lines of every macro in these groups.
 function W:ApplySwaps(sets,choice)
@@ -309,7 +400,8 @@ function W:SetIcon(drop,slot,name)
     local icon=mf and mf.EquipIcon and mf:EquipIcon(slot,name)
     drop.icon:SetTexture(icon or (slot==17 and "Interface\\PaperDoll\\UI-PaperDoll-Slot-SecondaryHand" or "Interface\\PaperDoll\\UI-PaperDoll-Slot-MainHand"))
 end
-function W:OpenSwap(sets,old,new)
+function W:OpenSwap(sets,changes)
+    local map={}; for _,c in ipairs(changes or {}) do map[c.old]=c.new end
     if busy() then FT:Toast("Weapon swaps can be changed after the fight.",3); return end
     sets=sets or self:Sets()
     if not self.swapFrame then self:BuildSwap() end
@@ -317,8 +409,9 @@ function W:OpenSwap(sets,old,new)
     self.swapSets=sets; self.swapChoice={}
     if #sets==0 then
         f.text:SetText("None of your macros swaps weapons yet. Add a swap in the macro editor (Weapon swap), then come back here.")
-    elseif new then
-        f.text:SetText("You equipped "..itemLabel(new).." in place of "..itemLabel(old)..". Pick what each of these macros puts in your hands.")
+    elseif changes and #changes>0 then
+        local parts={}; for _,c in ipairs(changes) do parts[#parts+1]=itemLabel(c.new).." in place of "..itemLabel(c.old) end
+        f.text:SetText("You equipped "..table.concat(parts,", and ")..". Pick what each of these macros puts in your hands.")
     else
         f.text:SetText("Pick what each of these macros puts in your hands.")
     end
@@ -353,7 +446,7 @@ function W:OpenSwap(sets,old,new)
             b.slotOf[r]=slot
             if slot then
                 local now=set.slots[slot]
-                local pick=(new and now==old) and new or now
+                local pick=map[now] or now
                 self.swapChoice[set.key][slot]=pick
                 row.label:SetText(HAND_NAMES[slot]); row.label:ClearAllPoints(); row.label:SetPoint("TOPLEFT",0,-ry-7); row.label:Show()
                 row.drop:ClearAllPoints(); row.drop:SetPoint("TOPLEFT",96,-ry); row.drop:Show()
@@ -391,8 +484,17 @@ function W:Open() self:OpenSwap(self:Sets()) end
 FT.MacroWatch=W
 local events=CreateFrame("Frame")
 for _,e in ipairs({"PLAYER_LOGIN","PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_ENABLED"}) do pcall(events.RegisterEvent,events,e) end
-events:SetScript("OnEvent",function(_,event,slot)
+pcall(events.RegisterUnitEvent,events,"UNIT_SPELLCAST_SUCCEEDED","player")
+events:SetScript("OnEvent",function(_,event,slot,_,spellID)
     if not FT.dbReady then return end
+    if event=="UNIT_SPELLCAST_SUCCEEDED" then
+        -- Only Food/Drink casts; the bag count drops a moment after the cast.
+        if W:Mode()=="off" or not (plain(spellID) and type(spellID)=="number") then return end
+        local name=C_Spell and C_Spell.GetSpellName and call(C_Spell.GetSpellName,spellID)
+        if not (plain(name) and FOOD_SPELLS[name]) then return end
+        C_Timer.After(.5,function() pcall(W.Ate,W,spellID) end)
+        return
+    end
     if event=="PLAYER_LOGIN" then C_Timer.After(3,function() W:ReadWorn() end); return end
     if event=="PLAYER_EQUIPMENT_CHANGED" then
         if not (plain(slot) and (slot==16 or slot==17 or slot==18)) then return end
@@ -402,6 +504,6 @@ events:SetScript("OnEvent",function(_,event,slot)
     end
     if event=="PLAYER_REGEN_ENABLED" and W.pending then
         W.pending=nil
-        FT:Coalesce("macroWatchAfterFight",function() W:CheckFamilies(); W:CheckWeapons() end,2)
+        FT:Coalesce("macroWatchAfterFight",function() W:CheckFamilies(); W:CheckFood(); W:CheckWeapons() end,2)
     end
 end)

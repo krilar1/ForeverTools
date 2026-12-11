@@ -144,7 +144,7 @@ function B:Apply()
         ClearOverrideBindings(button)
         button:SetAttribute("type",nil)
         button:SetAttribute("state-hover",nil)
-        button.npcBlock=false; button:SetAttribute("npcblock",false)
+        button.npcBlock=false; button:SetAttribute("npcblock",false); button:SetAttribute("selfblock",false)
         -- Runs when the unit under the mouse changes kind ("state-hover":
         -- friendly, hostile or none) and when the friendly cast is held back
         -- ("npcblock": a friendly NPC or totem, or a dispel with nothing to
@@ -156,6 +156,10 @@ function B:Apply()
                 local state=self:GetAttribute("state-hover")
                 local spell=state and self:GetAttribute(state)
                 if state=="friendly" and self:GetAttribute("npcblock") then spell=nil end
+                -- 1.15, in a fight: a dispel never goes on your own character
+                -- (zooming with the mouse on yourself). Out of a fight the
+                -- addon tells world and unit frame apart (npcblock).
+                if state=="friendly" and spell and self:GetAttribute("selfblock") and UnitIsUnit and UnitIsUnit("mouseover","player") then spell=nil end
                 self:SetAttribute("type",nil)
                 if spell and spell~="" then
                     self:SetAttribute("type","spell")
@@ -247,6 +251,12 @@ end
 -- has nothing it removes, and on a player's character in the world, where a
 -- scroll is nearly always meant for the camera. Unit frames always work.
 -- Anything the game hides counts as "cast as usual".
+-- Your own character in the world: the wheel there is for the camera, for
+-- every friendly spell (your player frame still works).
+function B:SelfInWorld()
+    local me=UnitIsUnit and UnitIsUnit("mouseover","player")
+    return not hidden(me) and me and overWorld() or false
+end
 function B:DispelBlocked(kind)
     local exists=UnitExists and UnitExists("mouseover")
     if hidden(exists) or not exists then return false end
@@ -285,6 +295,9 @@ function B:UpdateBlocks(lift)
     for _,button in pairs(self.buttons) do
         local blocked=npc
         if lift and button.dispel and fightZoom then blocked=true end
+        if not lift and not blocked and button:GetAttribute("friendly") and self:SelfInWorld() then blocked=true end
+        local selfb=lift and button.dispel and true or false
+        if button.selfBlock~=selfb then button.selfBlock=selfb; button:SetAttribute("selfblock",selfb) end
         if button.dispel and not lift then
             dispels=true
             if not blocked then blocked=self:DispelBlocked(button.dispel) end
@@ -293,6 +306,26 @@ function B:UpdateBlocks(lift)
     end
     local exists=dispels and UnitExists and UnitExists("mouseover")
     self:WatchAuras(not hidden(exists) and exists and true or false)
+    self:WatchFocus(not lift and not InCombatLockdown())
+end
+-- The unit under the mouse stays the same when the mouse moves between a
+-- player's unit frame and their character in the world, so no event comes.
+-- While a friendly player is under the mouse (out of a fight), look ten
+-- times a second whether that changed.
+local focusWatch=CreateFrame("Frame")
+function B:WatchFocus(on)
+    local player=on and UnitExists and UnitExists("mouseover") and UnitIsPlayer and UnitIsPlayer("mouseover")
+    if hidden(player) or not player then focusWatch:SetScript("OnUpdate",nil); return end
+    self.lastWorld=overWorld()
+    local wait=0
+    focusWatch:SetScript("OnUpdate",function(_,elapsed)
+        wait=wait+elapsed; if wait<.1 then return end; wait=0
+        if InCombatLockdown() then focusWatch:SetScript("OnUpdate",nil); return end
+        local exists=UnitExists("mouseover")
+        if hidden(exists) or not exists then focusWatch:SetScript("OnUpdate",nil); return end
+        local world=overWorld()
+        if world~=B.lastWorld then B.lastWorld=world; B:UpdateBlocks() end
+    end)
 end
 local npcEvents=CreateFrame("Frame")
 npcEvents:SetScript("OnEvent",function(_,event)
@@ -324,7 +357,7 @@ function B:Refresh()
     for key,picker in pairs(self.pickers) do
         local spell=self:SelectedSpell(key,list)
         picker.value=spell and spell.value or 0
-        picker.label:SetText(spell and spell.label or (s[key] and s[key].spellID and "Spell no longer learned — select another" or "Select a learned spell"))
+        picker.label:SetText(spell and spell.label or (s[key] and s[key].spellID and "Spell no longer learned: pick another" or "Select a learned spell"))
         picker.icon:SetTexture(spell and spell.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     end
     if self.spellRows then self:RenderSpellRows() end
@@ -391,7 +424,7 @@ function B:Open()
         prev:SetScript("OnClick",function() self:TurnPage(-1) end)
         next:SetScript("OnClick",function() self:TurnPage(1) end)
         self.pageLabel=FT:Label(self.frame,"",12); self.pageLabel:SetPoint("TOP",0,-506)
-        FT:PageInfo(self.frame,"Mouse-wheel casting","Bind a spell to scrolling up or down. Scroll over a unit to cast on it; elsewhere the wheel zooms.\n\nFriendly NPCs and totems are skipped. Dispels only cast when there is something to remove — out of a fight. In a fight the game hides debuffs, so choose whether dispels cast on anyone or not at all.")
+        FT:PageInfo(self.frame,"Mouse-wheel casting","Bind a spell to scrolling up or down. Scroll over a unit to cast on it; elsewhere the wheel zooms. Over your own character in the world it always zooms (your player frame still casts; in a fight dispels skip you).\n\nFriendly NPCs and totems are skipped. Out of a fight, dispels only cast when there is something to remove. In a fight the game hides debuffs, so choose whether dispels cast on anyone or not at all.")
         FT:Tooltip(self.toggle,"Enable mouse-wheel casting","Turn wheel casting on or off.")
     end
     self:Refresh(); self.frame:Show()

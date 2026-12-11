@@ -1,3 +1,44 @@
+# ForeverTools 1.15.0 (2026-12-11)
+
+## New
+- **Time left outline** (Combat → Spell marks): a "Warn before it runs out" mark shows the whole time the buff is on, as a rounded line and glow around the button that the game sweeps away clockwise, full when you cast it and empty when it ends. Gold (or the mark's own color), turning orange then red in the warning seconds. On or off for all marks, and for each mark in its settings.
+- **Buffs on group frames** (Appearance → Buffs on group frames, off at first): your class buffs (paladin: your blessings) on each player's party and raid frame, with a time swipe. Corner, size, how many, X/Y position, hide the game's own icons. They stay up through a fight.
+- **Roll results**: under the game's loot roll window, everyone's choice (Need, Greed, Disenchant, Pass) and their roll, in the window's own look. The X hides it for that item. Sample in System → Quests and loot rolls.
+- **Food and items** page in Buff reminders: food, Sleeping bag and Tent (each with its own switch, look and text; `{min}` shows the minutes left), talent points, Elemental Attractor, reagents.
+- **Sharpening stone and oil reminder** for every class but rogue and shaman, for each hand, while you have a stone or oil in your bags.
+- **"Show in" for each buff reminder**: for example Righteous Fury only in dungeons.
+- **Group reminders: keep in fights**: the group buff notice stays up in a fight (as it was when the fight began), and buffing someone in the fight takes them off it.
+- **Honorable kills** on the game's PvP window (under Rank Points) and on PvP → PvP stats: total, today, world and battlegrounds.
+- **Exorcism** glows (green) on undead and demons. Mobs are learned from nameplates, mouseover and your own Exorcism, Holy Wrath and Turn Undead casts, so it also works in dungeon fights. Every seal gets a "running out" warning.
+- **Rename a macro** (the … menu on a macro row).
+- **Trinket menu**: charges on trinkets that have them (bottom right), a place for each character and which way new buttons grow, and one box for two copies of the same trinket.
+- **Eat & Drink macro** for every class (best food and drink in your bags).
+- **Food and drink macros update** when you start eating something new.
+- **Mailbox: Alt + click** a bag item to mail every stack of it.
+- **Trade log**: the mouse wheel turns the pages.
+- **RestedXP's route lines show on OpenMap's map.**
+- **Support page**: https://krilar.no/support/ for help, questions and bug reports. Copy the link from System → General → Support page, the What's new window or `/ft support`.
+- `/ft fooddebug`, `/ft markdebug` (also shows a target's creature type).
+
+## Changes
+- **Spell marks**: the Glow look is now a thin line with a soft glow, the size of the button's frame. A mark only comes or goes once its state has held for a moment (no flicker), and marks for a buff you just cast go at once. One-of-a-kind buffs (seals, auras, aspects, armors, shields, blessings) stand in for each other. Seals don't glow out of a fight when none is on; in a fight only the seal you used last does.
+- **Buff reminders**: a notice waits 0.7 seconds before it shows, so empty buff lists around a fight don't flash "missing". Another blessing of yours (Kings) counts for the whole time it lasts. No reagent warning in a sleeping bag. XP food above your level is skipped. The group notice only counts players in range.
+- **Enemy cooldowns**: Lightning Mastery is now 2 minutes (Blizzard hotfix, Dec 7).
+- **Mouse-wheel casting** zooms the camera over your own character instead of casting (dispels skip you in a fight).
+- **Soft reserves and the raid log** are for the Depression guild (Horde, CAMWOW EU4 Realm 4 PvP) only.
+- **Search** finds over 200 more settings.
+- Clearer and more natural wording in many places; long names and buttons fit (Marked players list, Bag order, Item counts, Alert stack preview).
+- Dispel glow is gone: the game's own dispel highlight on party and raid frames does the same. Old profiles still import.
+- Extra game options: Quest navigation is gone. The game no longer shows its quest marker (since early December), so the switch did nothing.
+
+## Fixes
+- Party frame skin made frame backgrounds white with class colors (priests).
+- Tooltip titles were small after hovering a player.
+- Spell IDs were missing on newer buff tooltips.
+- Weapon swap macros picked the wrong weapon after swapping a two-hander and a one-hander with a shield.
+- Seal of Command's hits restarted its mark; swapping seals kept the old one's glow.
+- The Your buffs settings window was too short; notice texts were cut off.
+
 # ForeverTools 1.14.0 (2026-12-04)
 
 ## New
